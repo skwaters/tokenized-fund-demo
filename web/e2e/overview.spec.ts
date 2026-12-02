@@ -29,18 +29,19 @@ test('the overview shows a newly launched fund, read-only', async ({ page }) => 
   await expect(tables.nth(1).locator('tbody tr')).toHaveCount(5);
 
   // With no wallet there is nothing to sign: the role screens show no forms.
+  const tabs = page.getByRole('navigation', { name: 'Screens' });
   for (const [tab, heading] of [
     ['Investor registry', 'Investor registry'],
     ['Subscribe and redeem', 'Subscribe and redeem'],
     ['Fund operations', 'Fund operations'],
   ] as const) {
-    await page.getByRole('link', { name: tab }).click();
+    await tabs.getByRole('link', { name: tab }).click();
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
     await expect(page.locator('form.action button[type=submit]')).toHaveCount(0);
   }
 
   // The activity log shows the deployment: four administrator grants, the launch NAV and four role grants.
-  await page.getByRole('link', { name: 'Activity log' }).click();
+  await tabs.getByRole('link', { name: 'Activity log' }).click();
   await expect(page.locator('#view tbody tr')).toHaveCount(9);
   await expect(page.locator('#view tbody')).toContainText('Fund launched');
 

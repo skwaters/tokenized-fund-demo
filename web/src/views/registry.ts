@@ -135,11 +135,15 @@ export const registry: View = async (ctx) => {
         row.expiresAt === 0n ? 'Not set' : formatDate(row.expiresAt),
         formatShares(row.shares),
       ]),
-      'No wallets are in the registry yet.',
+      { empty: 'No wallets are in the registry yet.', title: 0 },
     ),
     section(
       'Compliance officer actions',
-      ctx.account?.isComplianceOfficer && ctx.canSign ? forms(ctx) : needsRole('the compliance officer’s', ctx),
+      ctx.account?.isComplianceOfficer && ctx.canSign ? forms(ctx) : needsRole(
+            'the compliance officer’s',
+            ctx,
+            'forms to approve, renew or revoke an investor, change a jurisdiction or expiry date, and freeze or unfreeze a wallet',
+          ),
     ),
   );
 };

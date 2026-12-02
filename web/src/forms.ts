@@ -15,17 +15,40 @@ export function readAddress(text: string): Address | null {
 
 let listId = 0;
 
+export interface AddressInput {
+  input: HTMLInputElement;
+  /** The box with its list of suggestions and the line that names the wallet. */
+  element: HTMLElement;
+  /** Fills the box in, as if the address had been typed. */
+  set(address: Address): void;
+}
+
 /**
  * A text box for a wallet address that suggests the demo's own wallets by name.
- * Any address can still be typed or pasted.
+ * Any address can still be typed or pasted. When the address typed is one the demo knows, its
+ * name is shown underneath, so that a box full of hexadecimal says whose wallet it is.
  */
-export function addressInput(placeholder = '0x…'): { input: HTMLInputElement; element: HTMLElement } {
+export function addressInput(placeholder = '0x…'): AddressInput {
   const id = `known-wallets-${listId++}`;
   const w = requireDeployment().wallets;
   const known = [w.exampleBank, w.exampleAssetManager, w.exampleAssetManagerNewWallet, w.unapprovedWallet];
   const input = textInput({ placeholder, list: id, class: 'mono wide' });
   const list = h('datalist', { id }, ...known.map((address) => h('option', { value: address }, labelOf(address))));
-  return { input, element: h('span', {}, input, list) };
+  const name = h('span', { class: 'hint address-hint', 'aria-live': 'polite' });
+  const showName = () => {
+    const address = readAddress(input.value);
+    name.textContent = address ? labelOf(address) : '';
+  };
+  input.addEventListener('input', showName);
+  input.addEventListener('change', showName);
+  return {
+    input,
+    element: h('span', {}, input, list, name),
+    set(address) {
+      input.value = address;
+      showName();
+    },
+  };
 }
 
 export interface ActionFormOptions {
@@ -94,10 +117,21 @@ export function debounce(run: () => void, ms = 350): () => void {
   };
 }
 
-/** What to show in place of a form when the connected wallet cannot use it. */
-export function needsRole(who: string, ctx: ViewContext): HTMLElement {
+/**
+ * What to show in place of a form when the connected wallet cannot use it. A visitor with no
+ * wallet is told what the hidden forms do, so that the screen is not a dead end.
+ * @param who Whose wallet the forms are for, for example "the compliance officer’s".
+ * @param offers What the forms do, completing the sentence "this section offers ...".
+ */
+export function needsRole(who: string, ctx: ViewContext, offers: string): HTMLElement {
   if (!ctx.wallet.account) {
-    return notice('info', `This screen is read-only. Connect ${who} wallet to act.`);
+    return notice(
+      'info',
+      h('strong', {}, 'Read-only without a wallet. '),
+      `With ${who} wallet connected, this section offers ${offers}. Every action taken so far is in the `,
+      h('a', { href: '#/activity' }, 'activity log'),
+      '.',
+    );
   }
   if (!ctx.canSign) {
     return notice('warn', 'The connected wallet is on another network. Switch it to continue.');

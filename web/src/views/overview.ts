@@ -6,7 +6,8 @@ import type { View } from '../context';
 import { loadFund, loadRoleHolders, type RoleHolders } from '../data';
 import { cashToCover, formatBps, formatCash, formatNav, formatShares, formatTimestamp, sharesToCash } from '../format';
 import { ROLE_POWERS, ROLE_TITLES } from '../roles';
-import { addressNode, facts, h, metric, section, table, type Child } from '../ui';
+import { labelOf } from '../labels';
+import { addressNode, facts, h, linkCard, metric, section, table, type Child } from '../ui';
 
 const CONTRACT_NOTES: Record<ContractKey, [string, string]> = {
   identityRegistry: [
@@ -20,8 +21,16 @@ const CONTRACT_NOTES: Record<ContractKey, [string, string]> = {
 };
 
 function roleRows(roles: readonly RoleHolders[]): Child[][] {
+  // A holder's name is shown only when it adds something: in the demo each role is held by the
+  // wallet named after it, and "Issuer" beside "Issuer" says nothing.
   const holders = (row: RoleHolders) =>
-    row.holders.length === 0 ? 'No one' : h('span', { class: 'stack' }, ...row.holders.map((holder) => addressNode(holder)));
+    row.holders.length === 0
+      ? 'No one'
+      : h(
+          'span',
+          { class: 'stack' },
+          ...row.holders.map((holder) => addressNode(holder, labelOf(holder) !== ROLE_TITLES[row.role])),
+        );
 
   // The issuer administers four contracts. When the same wallets hold the role on all four, as
   // they should, one line says so. If they differ, each contract gets its own line.
@@ -81,9 +90,36 @@ export const overview: View = async (ctx) => {
       metric('Holders', fund.holderCount, `${fund.investors.length} wallets in the investor registry`),
     ),
     section(
+      'Explore without a wallet',
+      h(
+        'div',
+        { class: 'cards' },
+        linkCard(
+          '#/transfer',
+          'Check a transfer',
+          'Ask the compliance rules whether shares could move between two wallets, and see the reason if not. Nothing is signed.',
+        ),
+        linkCard(
+          '#/registry',
+          'See the investor registry',
+          'Which wallets are approved, frozen or expired, and what each of them may do.',
+        ),
+        linkCard(
+          '#/activity',
+          'Read the activity log',
+          'Every approval, subscription, transfer, freeze and NAV change since deployment, linked to the block explorer. Exports to CSV.',
+        ),
+      ),
+    ),
+    section(
       'Status',
       facts([
-        ['Share token', fund.paused ? 'Paused by the issuer: no shares can move' : 'Active'],
+        [
+          'Share token',
+          fund.paused
+            ? h('span', {}, h('span', { class: 'badge badge-error' }, 'Paused'), ' by the issuer: no shares can move')
+            : h('span', { class: 'badge badge-ok' }, 'Active'),
+        ],
         ['NAV change limit', `${formatBps(fund.maxNavChangeBps)} per post`],
         ['Figures as of', `block ${fund.blockNumber} (${formatTimestamp(fund.blockTime)})`],
       ]),
@@ -99,12 +135,13 @@ export const overview: View = async (ctx) => {
       table(
         ['Contract', 'Address', 'What it does', 'ERC-3643 counterpart'],
         contracts.map(([key, address]) => [CONTRACT_TITLES[key], addressNode(address, false), CONTRACT_NOTES[key][0], CONTRACT_NOTES[key][1]]),
+        { title: 0 },
       ),
     ),
     section(
       'Roles',
       h('p', { class: 'hint' }, 'Read from the contracts, which keep a list of the holders of each role.'),
-      table(['Role', 'Held by', 'On', 'Can do'], roleRows(roles)),
+      table(['Role', 'Held by', 'On', 'Can do'], roleRows(roles), { title: 0 }),
     ),
   );
 };

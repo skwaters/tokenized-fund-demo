@@ -91,9 +91,9 @@ function drawWallet(account: AccountView | null): void {
     );
 
   if (!wallet.available) {
-    setContent(walletRoot, h('span', { class: 'hint' }, 'Read-only: no wallet extension found.'));
+    setContent(walletRoot, h('span', { class: 'hint' }, 'Viewing read-only. No wallet is needed to look around.'));
   } else if (!wallet.account) {
-    setContent(walletRoot, h('span', { class: 'hint' }, 'Read-only.'), act('Connect wallet', connectWallet));
+    setContent(walletRoot, h('span', { class: 'hint' }, 'Viewing read-only.'), act('Connect wallet', connectWallet));
   } else {
     const address = h('span', { class: 'mono', title: wallet.account }, shortAddress(wallet.account));
     setContent(

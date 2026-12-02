@@ -9,6 +9,7 @@ import type { View, ViewContext } from '../context';
 import { canTransfer, sharesOf, tokenPaused, type AccountView } from '../data';
 import { SHARE_DECIMALS, formatSharesExact, parseAmount } from '../format';
 import { actionForm, addressInput, debounce, needsRole, readAddress } from '../forms';
+import { labelOf } from '../labels';
 import { REASONS } from '../reasons';
 import { isInvestor } from '../status';
 import { field, h, notice, section, setContent, table, textInput, type Child } from '../ui';
@@ -28,8 +29,11 @@ function verdictNodes(verdict: TransferVerdict): Child[] {
 
 type Reading = { from: Address; to: Address; amount: bigint } | string | null;
 
-/** A box that shows the verdict for whatever is typed, a moment after typing stops. */
-function liveVerdict(inputs: readonly HTMLInputElement[], read: () => Reading): HTMLElement {
+/**
+ * A box that shows the verdict for whatever is typed, a moment after typing stops.
+ * @returns The box, and a function that asks again at once.
+ */
+function liveVerdict(inputs: readonly HTMLInputElement[], read: () => Reading): { box: HTMLElement; refresh: () => Promise<void> } {
   const box = h('div', { class: 'preview', 'aria-live': 'polite' });
   let latest = 0;
   const refresh = async () => {
@@ -49,7 +53,7 @@ function liveVerdict(inputs: readonly HTMLInputElement[], read: () => Reading): 
     input.addEventListener('input', later);
     input.addEventListener('change', later);
   }
-  return box;
+  return { box, refresh };
 }
 
 /**
@@ -81,6 +85,30 @@ function checker(): HTMLElement {
     );
   const result = liveVerdict([from.input, to.input, amount], read);
 
+  // Pairs of the demo's own wallets, so that a visitor can see an answer with one click. The
+  // buttons name the wallets and not the outcome: the answer is whatever the chain says now.
+  const w = requireDeployment().wallets;
+  const pairs: [Address, Address][] = [
+    [w.exampleBank, w.exampleAssetManagerNewWallet],
+    [w.exampleBank, w.unapprovedWallet],
+    [w.exampleAssetManager, w.exampleBank],
+  ];
+  const examples = pairs.map(([sender, recipient]) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'small',
+        onClick: () => {
+          from.set(sender);
+          to.set(recipient);
+          void result.refresh();
+        },
+      },
+      `${labelOf(sender)} to ${labelOf(recipient)}`,
+    ),
+  );
+
   return h(
     'form',
     { class: 'action', onSubmit: (event: Event) => event.preventDefault() },
@@ -89,12 +117,18 @@ function checker(): HTMLElement {
       'p',
       { class: 'hint' },
       'Asks the compliance rules whether shares could move between two wallets. It is a read-only call: ' +
-        'nothing is signed or sent. Pick the demo’s wallets from the list, or paste any address.',
+        'nothing is signed or sent. Try an example, or type any two addresses.',
+    ),
+    h(
+      'div',
+      { class: 'field', role: 'group', 'aria-labelledby': 'transfer-examples' },
+      h('span', { class: 'field-label', id: 'transfer-examples' }, 'Examples'),
+      h('div', { class: 'examples' }, ...examples),
     ),
     field('From', from.element),
     field('To', to.element),
     field('Shares', amount),
-    result,
+    result.box,
   );
 }
 
@@ -103,7 +137,7 @@ function sender(ctx: ViewContext, account: AccountView): HTMLElement {
   const to = addressInput();
   const amount = textInput({ placeholder: '250,000', inputmode: 'decimal' });
   const read = (untouched: boolean) => readTransfer(account.account, to.input.value, amount.value, untouched);
-  const result = liveVerdict([to.input, amount], () => read(to.input.value.trim() === '' && amount.value.trim() === ''));
+  const result = liveVerdict([to.input, amount], () => read(to.input.value.trim() === '' && amount.value.trim() === '')).box;
 
   return actionForm({
     ctx,
@@ -153,7 +187,17 @@ export const transfer: View = async (ctx) => {
       'div',
       { class: 'forms' },
       checker(),
-      ctx.account && isInvestor(ctx.account) && ctx.canSign ? sender(ctx, ctx.account) : h('div', {}, needsRole('an investor’s', ctx)),
+      ctx.account && isInvestor(ctx.account) && ctx.canSign
+        ? sender(ctx, ctx.account)
+        : h(
+            'div',
+            {},
+            needsRole(
+              'an investor’s',
+              ctx,
+              'a form to send shares, which asks the compliance rules first and asks for a signature only if they allow the transfer',
+            ),
+          ),
     ),
     section(
       'Reason codes',
@@ -161,6 +205,7 @@ export const transfer: View = async (ctx) => {
       table(
         ['Code', 'Name in the contracts', 'Meaning'],
         codes.map((code) => [code, h('span', { class: 'mono' }, REASONS[code]!.name), REASONS[code]!.text]),
+        { title: 1 },
       ),
     ),
   );

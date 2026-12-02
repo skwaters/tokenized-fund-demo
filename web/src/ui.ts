@@ -34,17 +34,41 @@ export function append(parent: Node, children: readonly Child[]): void {
   }
 }
 
-/** A table with a header row. An empty table says so instead of showing nothing. */
-export function table(headers: readonly string[], rows: readonly Child[][], empty = 'Nothing to show.'): HTMLElement {
-  if (rows.length === 0) return h('p', { class: 'empty' }, empty);
+export interface TableOptions {
+  /** What to say when there are no rows. */
+  empty?: string;
+  /** The column that says what a row is about. On a narrow screen it heads the stacked row. */
+  title?: number;
+}
+
+/**
+ * A table with a header row. An empty table says so instead of showing nothing.
+ *
+ * On a narrow screen the stylesheet stacks each row into pairs of heading and value instead of
+ * cutting columns off. For that, every cell carries its column's heading, and a cell with nothing
+ * in it is marked so that it can be left out. The roles are stated because the stacked layout
+ * takes away the elements' own table semantics.
+ */
+export function table(headers: readonly string[], rows: readonly Child[][], options: TableOptions = {}): HTMLElement {
+  if (rows.length === 0) return h('p', { class: 'empty' }, options.empty ?? 'Nothing to show.');
+  const cell = (content: Child, column: number) => {
+    const td = h('td', { role: 'cell', 'data-label': headers[column] }, content);
+    if (td.textContent === '') td.classList.add('blank');
+    if (column === options.title) td.classList.add('row-title');
+    return td;
+  };
   return h(
     'div',
     { class: 'table-wrap' },
     h(
       'table',
-      {},
-      h('thead', {}, h('tr', {}, ...headers.map((text) => h('th', { scope: 'col' }, text)))),
-      h('tbody', {}, ...rows.map((cells) => h('tr', {}, ...cells.map((cell) => h('td', {}, cell))))),
+      { role: 'table' },
+      h(
+        'thead',
+        { role: 'rowgroup' },
+        h('tr', { role: 'row' }, ...headers.map((text) => h('th', { scope: 'col', role: 'columnheader' }, text))),
+      ),
+      h('tbody', { role: 'rowgroup' }, ...rows.map((cells) => h('tr', { role: 'row' }, ...cells.map(cell)))),
     ),
   );
 }
@@ -92,6 +116,11 @@ export function metric(label: string, value: Child, note?: Child): HTMLElement {
 
 export function section(title: string, ...children: Child[]): HTMLElement {
   return h('section', {}, h('h2', {}, title), ...children);
+}
+
+/** A link to another screen, as a box with a title and a line saying what is there. */
+export function linkCard(href: string, title: string, note: string): HTMLElement {
+  return h('a', { class: 'card', href }, h('span', { class: 'card-title' }, title), h('span', { class: 'card-note' }, note));
 }
 
 let fieldCount = 0;

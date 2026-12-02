@@ -209,6 +209,40 @@ p.hint {
   font-size: 13px;
 }
 
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+a.card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+a.card:hover {
+  border-color: var(--accent);
+  background: var(--info-wash);
+}
+
+.card-title {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.card-note {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
 .table-wrap {
   overflow-x: auto;
 }
@@ -367,6 +401,22 @@ button:disabled {
   opacity: 0.55;
 }
 
+button.small {
+  padding: 3px 9px;
+  font-size: 13px;
+}
+
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* The demo's name for the address typed in the box above. Takes no room while it is empty. */
+.address-hint {
+  display: block;
+}
+
 /* Every control in a form is as wide as its form, apart from the two-letter country code. */
 .field input[type='text'],
 .field input[type='date'],
@@ -456,4 +506,147 @@ footer.site {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Too narrow for the six tabs in one row: a tablet, a phone, a small window. */
+@media (max-width: 980px) {
+  /* The six screens as a grid, so that all of them stay in view and none wraps onto a ragged row. */
+  nav.tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding-bottom: 12px;
+    border-bottom: none;
+  }
+
+  .tab {
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--paper);
+  }
+
+  .tab.current {
+    margin-bottom: 0;
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  main {
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* Too narrow for the widest table. */
+@media (max-width: 900px) {
+  /*
+   * A table has no room for its columns here, and scrolling sideways hides half of every row.
+   * Each row becomes a block of pairs instead: the column's heading, then the value.
+   */
+  .table-wrap {
+    overflow-x: visible;
+  }
+
+  table,
+  tbody {
+    display: block;
+  }
+
+  tbody tr {
+    display: flex;
+    flex-direction: column;
+  }
+
+  thead {
+    display: none;
+  }
+
+  tbody tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  tbody tr:first-child {
+    border-top: 1px solid var(--line);
+  }
+
+  td,
+  td:first-child {
+    display: grid;
+    grid-template-columns: min(34%, 11rem) minmax(0, 1fr);
+    column-gap: 12px;
+    padding: 2px 0;
+    border-bottom: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  td::before {
+    content: attr(data-label);
+    color: var(--ink-soft);
+    font-size: 13px;
+    overflow-wrap: normal;
+  }
+
+  td.blank {
+    display: none;
+  }
+
+  /* The cell that says what the row is about comes first, with no heading beside it. */
+  td.row-title {
+    display: block;
+    order: -1;
+    padding-bottom: 4px;
+    font-weight: 600;
+  }
+
+  td.row-title::before {
+    content: none;
+  }
+
+  td.row-title .mono {
+    font-weight: 400;
+  }
+
+  .examples {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .examples button {
+    text-align: left;
+  }
+
+  td .mono {
+    white-space: normal;
+  }
+
+}
+
+/* A phone held upright. */
+@media (max-width: 560px) {
+  header.site,
+  nav.tabs,
+  main,
+  footer.site {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  nav.tabs {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .facts {
+    grid-template-columns: min(34%, 11rem) minmax(0, 1fr);
+    column-gap: 12px;
+  }
+
+  form.action {
+    padding: 12px;
+  }
+
+  .forms {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

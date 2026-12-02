@@ -41,6 +41,53 @@ function livePreview(input: HTMLInputElement, describe: (text: string) => Promis
   return box;
 }
 
+/**
+ * Open to anyone: what an order would give at the current NAV. The figures come from the desk's
+ * own preview functions, so they are the amounts a real order would settle at, rounding included.
+ */
+function priceCheck(fund: FundSnapshot): HTMLElement {
+  const pay = textInput({ value: '1,000,000', inputmode: 'decimal' });
+  const payResult = livePreview(pay, async (text) => {
+    if (text.trim() === '') return null;
+    const cash = parseAmount(text, CASH_DECIMALS);
+    if (cash === null || cash === 0n) return [notice('warn', 'Enter an amount of tUSD, with at most 6 decimal places.')];
+    const shares = await previewSubscribe(cash);
+    return [
+      h('div', {}, 'Buys ', h('strong', {}, `${formatSharesExact(shares)} shares`), ` at NAV ${formatNav(fund.nav)}.`),
+      shares === 0n ? notice('warn', 'The amount is too small to buy any shares at the current NAV.') : null,
+    ];
+  });
+
+  const give = textInput({ value: '250,000', inputmode: 'decimal' });
+  const giveResult = livePreview(give, async (text) => {
+    if (text.trim() === '') return null;
+    const shares = parseAmount(text, SHARE_DECIMALS);
+    if (shares === null || shares === 0n) return [notice('warn', 'Enter a number of shares.')];
+    const cash = await previewRedeem(shares);
+    return [
+      h('div', {}, 'Pays ', h('strong', {}, `${formatCash(cash)} tUSD`), ` at NAV ${formatNav(fund.nav)}.`),
+      cash > fund.deskCash
+        ? notice('warn', `The desk holds ${formatCash(fund.deskCash)} tUSD, less than this redemption needs, so it would be refused.`)
+        : null,
+    ];
+  });
+
+  return h(
+    'form',
+    { class: 'action', onSubmit: (event: Event) => event.preventDefault() },
+    h('h3', {}, 'Price an order'),
+    h(
+      'p',
+      { class: 'hint' },
+      'Asks the subscription desk what an order would give at the current NAV. It is a read-only call: nothing is signed or sent.',
+    ),
+    field('Subscribe with (tUSD)', pay),
+    payResult,
+    field('Redeem (shares)', give),
+    giveResult,
+  );
+}
+
 function forms(ctx: ViewContext, account: AccountView, fund: FundSnapshot): HTMLElement[] {
   const d = requireDeployment();
 
@@ -169,7 +216,12 @@ export const desk: View = async (ctx) => {
     facts([
       ['Net asset value per share', `${formatNav(fund.nav)} tUSD`],
       ['Cash held by the desk', `${formatCash(fund.deskCash)} tUSD`],
-      ['Share token', fund.paused ? 'Paused: no subscriptions or redemptions' : 'Active'],
+      [
+        'Share token',
+        fund.paused
+          ? h('span', {}, h('span', { class: 'badge badge-error' }, 'Paused'), ' No subscriptions or redemptions')
+          : h('span', { class: 'badge badge-ok' }, 'Active'),
+      ],
     ]),
     account
       ? section(
@@ -183,8 +235,19 @@ export const desk: View = async (ctx) => {
         )
       : null,
     // Offered to investors only: wallets the registry has approved, or that still hold shares.
+    // Everyone else gets the price check, which signs nothing.
     ...(account && isInvestor(account) && ctx.canSign
       ? forms(ctx, account, fund)
-      : [section('Investor actions', needsRole('an investor’s', ctx))]),
+      : [
+          h('div', { class: 'forms' }, priceCheck(fund)),
+          section(
+            'Investor actions',
+            needsRole(
+              'an investor’s',
+              ctx,
+              'forms to get Test USD from the faucet, allow the desk to take payment, subscribe and redeem, each showing the expected shares or cash before anything is signed',
+            ),
+          ),
+        ]),
   );
 };

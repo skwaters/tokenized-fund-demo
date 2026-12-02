@@ -242,7 +242,13 @@ export const operations: View = async (ctx) => {
         'The limit guards against a mistyped NAV, for example 10.0004 for 1.0004. It is not a control over the fund ' +
           'administrator, who can also change it. In production the limit would be set by another party and the NAV would come from the fund’s accounting system.',
       ),
-      account?.isFundAdmin && ctx.canSign ? navForms(ctx, fund) : needsRole('the fund administrator’s', ctx),
+      account?.isFundAdmin && ctx.canSign
+        ? navForms(ctx, fund)
+        : needsRole(
+            'the fund administrator’s',
+            ctx,
+            'forms to post a new NAV, which the desk refuses outside the accepted range, and to add simulated earnings to the desk',
+          ),
     ),
     section(
       'Forced transfer',
@@ -253,7 +259,11 @@ export const operations: View = async (ctx) => {
       ),
       account?.isTransferAgent && ctx.canSign
         ? h('div', { class: 'forms' }, forcedTransferForm(ctx))
-        : needsRole('the transfer agent’s', ctx),
+        : needsRole(
+            'the transfer agent’s',
+            ctx,
+            'a form to move shares out of a lost or frozen wallet into an approved one, with the recipient checked first',
+          ),
     ),
   );
 };

@@ -87,7 +87,7 @@ function draw(body: HTMLElement, all: readonly ActivityRow[], fromBlock: bigint,
           row.details,
           transactionNode(row.transactionHash),
         ]),
-        'No events match.',
+        { empty: 'No events match.', title: 1 },
       ),
     );
   };
