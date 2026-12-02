@@ -2,6 +2,7 @@
 pragma solidity 0.8.28;
 
 import {console2} from "forge-std/console2.sol";
+import {IAccessControlEnumerable} from "@openzeppelin/contracts/access/extensions/IAccessControlEnumerable.sol";
 import {DemoScript} from "./DemoScript.sol";
 import {IdentityRegistry} from "../src/IdentityRegistry.sol";
 import {ComplianceRules} from "../src/ComplianceRules.sol";
@@ -10,11 +11,13 @@ import {TestUSD} from "../src/TestUSD.sol";
 import {SubscriptionDesk} from "../src/SubscriptionDesk.sol";
 
 /// @notice Read-only check of a live deployment. Confirms that the addresses recorded in
-///         deployments/<chainid>.json hold the contracts built from this source, wired together
-///         and with each role held by the right wallet.
+///         deployments/<chainid>.json hold the contracts built from this source, wired together,
+///         and that each role is held by the right wallet and by no other.
 /// @dev It sends no transactions and needs no private keys, only an RPC endpoint:
 ///      forge script script/Check.s.sol --rpc-url $SEPOLIA_RPC_URL
-///      Run it after every deploy, and any time later to confirm nothing has drifted.
+///      Run it after every deploy, and any time later to confirm that the code, the wiring and
+///      the role holders are still what the deployment file says. It does not look at investor
+///      records or balances: those change in normal use and are shown by the dashboard.
 contract Check is DemoScript {
     error ChainIdMismatch(uint256 recorded, uint256 actual);
     error ChecksFailed(uint256 failures);
@@ -50,20 +53,48 @@ contract Check is DemoScript {
         _expect(address(d.desk.shareToken()) == address(d.token), "SubscriptionDesk issues this FundShareToken");
         _expect(address(d.desk.cashToken()) == address(d.tusd), "SubscriptionDesk settles in this TestUSD");
 
-        // 3. Each role is held by its wallet.
-        _expect(d.registry.hasRole(ADMIN_ROLE, w.issuer), "Issuer administers IdentityRegistry");
-        _expect(d.compliance.hasRole(ADMIN_ROLE, w.issuer), "Issuer administers ComplianceRules");
-        _expect(d.token.hasRole(ADMIN_ROLE, w.issuer), "Issuer administers FundShareToken");
-        _expect(d.desk.hasRole(ADMIN_ROLE, w.issuer), "Issuer administers SubscriptionDesk");
-        _expect(
-            d.registry.hasRole(d.registry.COMPLIANCE_ROLE(), w.complianceOfficer),
-            "Compliance officer holds COMPLIANCE_ROLE"
+        // 3. Each role is held by its wallet and by no other. A second minter or a second
+        //    administrator would pass a check that only asked about the expected wallet.
+        _expectOnlyHolder(
+            address(d.registry), ADMIN_ROLE, w.issuer, "IdentityRegistry: the issuer is the only administrator"
         );
-        _expect(d.token.hasRole(d.token.AGENT_ROLE(), w.transferAgent), "Transfer agent holds AGENT_ROLE");
-        _expect(d.token.hasRole(d.token.MINTER_ROLE(), address(d.desk)), "SubscriptionDesk holds MINTER_ROLE");
-        _expect(d.desk.hasRole(d.desk.FUND_ADMIN_ROLE(), w.fundAdmin), "Fund administrator holds FUND_ADMIN_ROLE");
+        _expectOnlyHolder(
+            address(d.compliance), ADMIN_ROLE, w.issuer, "ComplianceRules: the issuer is the only administrator"
+        );
+        _expectOnlyHolder(
+            address(d.token), ADMIN_ROLE, w.issuer, "FundShareToken: the issuer is the only administrator"
+        );
+        _expectOnlyHolder(
+            address(d.desk), ADMIN_ROLE, w.issuer, "SubscriptionDesk: the issuer is the only administrator"
+        );
+        _expectOnlyHolder(
+            address(d.registry),
+            d.registry.COMPLIANCE_ROLE(),
+            w.complianceOfficer,
+            "COMPLIANCE_ROLE: held by the compliance officer and no one else"
+        );
+        _expectOnlyHolder(
+            address(d.token),
+            d.token.AGENT_ROLE(),
+            w.transferAgent,
+            "AGENT_ROLE: held by the transfer agent and no one else"
+        );
+        _expectOnlyHolder(
+            address(d.token),
+            d.token.MINTER_ROLE(),
+            address(d.desk),
+            "MINTER_ROLE: held by the SubscriptionDesk and no one else"
+        );
+        _expectOnlyHolder(
+            address(d.desk),
+            d.desk.FUND_ADMIN_ROLE(),
+            w.fundAdmin,
+            "FUND_ADMIN_ROLE: held by the fund administrator and no one else"
+        );
 
         // 4. Separation of duties: the issuer grants roles but holds none of the operating ones.
+        //    Check 3 already covers this when every wallet is different. These catch the case
+        //    where one key was used for two wallets.
         _expect(!d.registry.hasRole(d.registry.COMPLIANCE_ROLE(), w.issuer), "Issuer does not hold COMPLIANCE_ROLE");
         _expect(!d.token.hasRole(d.token.AGENT_ROLE(), w.issuer), "Issuer does not hold AGENT_ROLE");
         _expect(!d.token.hasRole(d.token.MINTER_ROLE(), w.issuer), "Issuer does not hold MINTER_ROLE");
@@ -110,6 +141,22 @@ contract Check is DemoScript {
         } else {
             console2.log("  FAIL ", what);
             _failures++;
+        }
+    }
+
+    /// @dev Passes when the role has exactly one holder and it is the expected one. On a failure
+    ///      it lists who does hold the role, which is the first thing the operator needs to know.
+    function _expectOnlyHolder(address target, bytes32 role, address holder, string memory what) private {
+        IAccessControlEnumerable roles = IAccessControlEnumerable(target);
+        uint256 count = roles.getRoleMemberCount(role);
+        bool ok = count == 1 && roles.getRoleMember(role, 0) == holder;
+        _expect(ok, what);
+        if (!ok) {
+            console2.log("        expected only:", holder);
+            if (count == 0) console2.log("        held by: no one");
+            for (uint256 i = 0; i < count; i++) {
+                console2.log("        held by:      ", roles.getRoleMember(role, i));
+            }
         }
     }
 

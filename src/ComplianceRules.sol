@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {AccessControlEnumerable} from "@openzeppelin/contracts/access/extensions/AccessControlEnumerable.sol";
 import {CountryCodes} from "./CountryCodes.sol";
 import {IdentityRegistry} from "./IdentityRegistry.sol";
 import {ReasonCodes} from "./ReasonCodes.sol";
@@ -12,7 +12,7 @@ import {ReasonCodes} from "./ReasonCodes.sol";
 ///      identity registry and a list of blocked jurisdictions kept here by the issuer.
 ///      ERC-3643 counterpart: ModularCompliance, with the rules written in directly instead of
 ///      plugged in as modules.
-contract ComplianceRules is AccessControl {
+contract ComplianceRules is AccessControlEnumerable {
     /// @notice The registry of investor wallets these rules read.
     IdentityRegistry public immutable registry;
 

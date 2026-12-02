@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {AccessControlEnumerable} from "@openzeppelin/contracts/access/extensions/AccessControlEnumerable.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
@@ -23,7 +23,7 @@ import {FundShareToken} from "./FundShareToken.sol";
 ///
 ///      ERC-3643 has no counterpart for this contract. It covers the token and its permissions,
 ///      not the primary market.
-contract SubscriptionDesk is AccessControl, ReentrancyGuard {
+contract SubscriptionDesk is AccessControlEnumerable, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     /// @notice Held by the fund administrator, who posts the NAV.

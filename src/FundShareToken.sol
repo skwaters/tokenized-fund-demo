@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {AccessControlEnumerable} from "@openzeppelin/contracts/access/extensions/AccessControlEnumerable.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {ERC20Pausable} from "@openzeppelin/contracts/token/ERC20/extensions/ERC20Pausable.sol";
 import {ComplianceRules} from "./ComplianceRules.sol";
@@ -11,7 +11,7 @@ import {ComplianceRules} from "./ComplianceRules.sol";
 ///         against the fund's compliance rules first.
 /// @dev An ERC-20 with 18 decimals. Shares are minted and burned only by the subscription desk.
 ///      ERC-3643 counterpart: Token. The README lists what was simplified.
-contract FundShareToken is ERC20, ERC20Pausable, AccessControl {
+contract FundShareToken is ERC20, ERC20Pausable, AccessControlEnumerable {
     /// @notice Held only by the SubscriptionDesk contract, which mints on subscribe and burns on redeem.
     bytes32 public constant MINTER_ROLE = keccak256("MINTER_ROLE");
 

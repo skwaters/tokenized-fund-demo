@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {AccessControlEnumerable} from "@openzeppelin/contracts/access/extensions/AccessControlEnumerable.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {CountryCodes} from "./CountryCodes.sol";
 
@@ -12,7 +12,11 @@ import {CountryCodes} from "./CountryCodes.sol";
 ///      flags. ComplianceRules reads this registry before any shares move.
 ///      ERC-3643 counterpart: IdentityRegistry with IdentityRegistryStorage. The README lists what
 ///      was simplified.
-contract IdentityRegistry is AccessControl {
+///      Roles use OpenZeppelin AccessControl with its Enumerable extension, so the current holders
+///      of every role can be read from the contract (getRoleMemberCount, getRoleMember) instead
+///      of being pieced together from the event history. Check.s.sol relies on this to confirm
+///      that each role has exactly one holder.
+contract IdentityRegistry is AccessControlEnumerable {
     using EnumerableSet for EnumerableSet.AddressSet;
 
     /// @notice Held by the compliance officer. The issuer (DEFAULT_ADMIN_ROLE) grants and revokes it.

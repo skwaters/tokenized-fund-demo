@@ -187,6 +187,16 @@ contract ScriptsTest is Test {
         assertFalse(d.token.hasRole(d.token.AGENT_ROLE(), w.issuer));
         assertFalse(d.token.hasRole(d.token.MINTER_ROLE(), w.issuer));
         assertFalse(d.desk.hasRole(d.desk.FUND_ADMIN_ROLE(), w.issuer));
+
+        // And no one else holds anything: every role has exactly one holder.
+        assertEq(d.registry.getRoleMemberCount(ADMIN_ROLE), 1);
+        assertEq(d.compliance.getRoleMemberCount(ADMIN_ROLE), 1);
+        assertEq(d.token.getRoleMemberCount(ADMIN_ROLE), 1);
+        assertEq(d.desk.getRoleMemberCount(ADMIN_ROLE), 1);
+        assertEq(d.registry.getRoleMemberCount(d.registry.COMPLIANCE_ROLE()), 1);
+        assertEq(d.token.getRoleMemberCount(d.token.AGENT_ROLE()), 1);
+        assertEq(d.token.getRoleMemberCount(d.token.MINTER_ROLE()), 1);
+        assertEq(d.desk.getRoleMemberCount(d.desk.FUND_ADMIN_ROLE()), 1);
     }
 
     function test_deploy_usesEightDistinctWallets() public view {
@@ -460,11 +470,53 @@ contract ScriptsTest is Test {
         checkScript.check(d, w);
     }
 
+    /// @dev Two checks fail: the transfer agent is no longer the only holder of AGENT_ROLE, and
+    ///      the issuer holds an operating role.
     function test_check_failsWhenTheIssuerHoldsAnOperatingRole() public {
         DemoScript.Deployment memory d = deployScript.deploy();
         bytes32 agentRole = d.token.AGENT_ROLE();
         vm.prank(w.issuer);
         d.token.grantRole(agentRole, w.issuer);
+
+        vm.expectRevert(abi.encodeWithSelector(Check.ChecksFailed.selector, 2));
+        checkScript.check(d, w);
+    }
+
+    /// @dev Found by the security review. Every expected wallet still holds its role, so a check
+    ///      that only asked about those wallets passed while a second minter could issue shares
+    ///      with no cash behind them.
+    function test_check_failsWhenASecondWalletCanMint() public {
+        DemoScript.Deployment memory d = deployScript.deploy();
+        bytes32 minterRole = d.token.MINTER_ROLE();
+        vm.prank(w.issuer);
+        d.token.grantRole(minterRole, makeAddr("second minter"));
+
+        vm.expectRevert(abi.encodeWithSelector(Check.ChecksFailed.selector, 1));
+        checkScript.check(d, w);
+    }
+
+    function test_check_failsWhenAContractHasASecondAdministrator() public {
+        DemoScript.Deployment memory d = deployScript.deploy();
+        address second = makeAddr("second administrator");
+        vm.startPrank(w.issuer);
+        d.registry.grantRole(ADMIN_ROLE, second);
+        d.compliance.grantRole(ADMIN_ROLE, second);
+        d.token.grantRole(ADMIN_ROLE, second);
+        d.desk.grantRole(ADMIN_ROLE, second);
+        vm.stopPrank();
+
+        vm.expectRevert(abi.encodeWithSelector(Check.ChecksFailed.selector, 4));
+        checkScript.check(d, w);
+    }
+
+    /// @dev The role has one holder, but it is not the wallet the deployment file names.
+    function test_check_failsWhenARoleHasMovedToAnotherWallet() public {
+        DemoScript.Deployment memory d = deployScript.deploy();
+        bytes32 complianceRole = d.registry.COMPLIANCE_ROLE();
+        vm.startPrank(w.issuer);
+        d.registry.revokeRole(complianceRole, w.complianceOfficer);
+        d.registry.grantRole(complianceRole, makeAddr("another compliance officer"));
+        vm.stopPrank();
 
         vm.expectRevert(abi.encodeWithSelector(Check.ChecksFailed.selector, 1));
         checkScript.check(d, w);

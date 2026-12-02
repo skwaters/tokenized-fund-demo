@@ -277,4 +277,46 @@ contract PermissionsTest is BaseTest {
         list = new string[](4);
         (list[0], list[1], list[2], list[3]) = (a, b, c, d);
     }
+
+    // ------------------------------------------------------------------
+    // Who holds each role
+    // ------------------------------------------------------------------
+
+    /// @dev An access review asks "who can do this today?". The answer is read from the
+    ///      contracts, not rebuilt from the event history.
+    function test_roles_everyRoleHasOneHolderAndItCanBeReadFromTheChain() public view {
+        assertEq(registry.getRoleMemberCount(ADMIN_ROLE), 1);
+        assertEq(registry.getRoleMember(ADMIN_ROLE, 0), issuer);
+        assertEq(compliance.getRoleMemberCount(ADMIN_ROLE), 1);
+        assertEq(compliance.getRoleMember(ADMIN_ROLE, 0), issuer);
+        assertEq(token.getRoleMemberCount(ADMIN_ROLE), 1);
+        assertEq(token.getRoleMember(ADMIN_ROLE, 0), issuer);
+        assertEq(desk.getRoleMemberCount(ADMIN_ROLE), 1);
+        assertEq(desk.getRoleMember(ADMIN_ROLE, 0), issuer);
+
+        assertEq(registry.getRoleMemberCount(complianceRole), 1);
+        assertEq(registry.getRoleMember(complianceRole, 0), complianceOfficer);
+        assertEq(token.getRoleMemberCount(agentRole), 1);
+        assertEq(token.getRoleMember(agentRole, 0), agent);
+        assertEq(token.getRoleMemberCount(minterRole), 1);
+        assertEq(token.getRoleMember(minterRole, 0), address(desk));
+        assertEq(desk.getRoleMemberCount(fundAdminRole), 1);
+        assertEq(desk.getRoleMember(fundAdminRole, 0), fundAdmin);
+    }
+
+    function test_roles_theListFollowsGrantsRevocationsAndRenunciations() public {
+        vm.prank(issuer);
+        token.grantRole(agentRole, outsider);
+        assertEq(token.getRoleMemberCount(agentRole), 2);
+        assertEq(token.getRoleMember(agentRole, 1), outsider);
+
+        vm.prank(issuer);
+        token.revokeRole(agentRole, agent);
+        assertEq(token.getRoleMemberCount(agentRole), 1);
+        assertEq(token.getRoleMember(agentRole, 0), outsider);
+
+        vm.prank(outsider);
+        token.renounceRole(agentRole, outsider);
+        assertEq(token.getRoleMemberCount(agentRole), 0);
+    }
 }
