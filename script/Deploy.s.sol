@@ -17,24 +17,26 @@ import {SubscriptionDesk} from "../src/SubscriptionDesk.sol";
 ///
 ///      forge runs the whole script first and sends the transactions afterwards, so the
 ///      deployment file is written before anything is on chain. If the broadcast then stops
-///      partway, the file names contracts that do not exist yet. Do not start again: run the
-///      same command with --resume added, which sends only the transactions that were left and
-///      ends at the addresses already recorded. Then run Check.s.sol, which confirms that every
-///      recorded address holds the right contract.
+///      partway, the file names contracts that do not exist yet. Do not start again and do not
+///      delete the file: run the same command with --resume added, which sends only the
+///      transactions that were left and ends at the addresses already recorded. Then run
+///      Check.s.sol, which confirms that every recorded address holds the right contract.
+///
+///      To deploy a second time on purpose, move the old deployment file away first.
 contract Deploy is DemoScript {
-    error DeploymentFileExists(string path);
+    error DeploymentAlreadyRecorded(string path);
 
     function run() external onlyTestnet returns (Deployment memory d) {
         // Before any guard, so that an interrupted broadcast can be finished with --resume.
         _rememberKeys(_loadKeys());
 
-        // Safe to run twice. On Sepolia a second run would replace deployments/11155111.json and
-        // leave the dashboard and the walkthrough pointing at new contracts, with the first set
-        // orphaned on chain. Refuse unless that is asked for with ALLOW_REDEPLOY=true. A local
-        // Anvil chain starts empty on every restart, so there the file is simply replaced.
-        if (block.chainid == SEPOLIA_CHAIN_ID && vm.exists(_deploymentPath()) && !vm.envOr("ALLOW_REDEPLOY", false)) {
-            revert DeploymentFileExists(_deploymentPath());
-        }
+        // Never replace the record of a deployment that is on chain. A second run would leave the
+        // dashboard and the walkthrough pointing at new contracts, with the first set orphaned.
+        // The same check protects a resume. To finish an interrupted broadcast, forge runs this
+        // function again, and by then the deployer has sent transactions, so this run would work
+        // out different addresses and write them over the right ones. It stops here instead,
+        // forge carries on, and the file stays as the first run wrote it.
+        if (_deploymentAlreadyRecorded()) revert DeploymentAlreadyRecorded(_deploymentPath());
 
         // A lower bound for the dashboard's event scan: the contracts are created after this block.
         uint256 deploymentBlock = block.number;
@@ -43,11 +45,29 @@ contract Deploy is DemoScript {
 
         // Only a real broadcast writes the file. A dry run prints addresses that do not exist
         // on chain yet, and recording them would mislead the walkthrough and the dashboard.
-        if (vm.isContext(VmSafe.ForgeContext.ScriptBroadcast) || vm.isContext(VmSafe.ForgeContext.ScriptResume)) {
+        if (vm.isContext(VmSafe.ForgeContext.ScriptBroadcast)) {
             _writeDeployment(d, deploymentBlock);
             console2.log("Wrote", _deploymentPath());
         } else {
-            console2.log("Dry run: deployments file not written. Add --broadcast to deploy.");
+            console2.log("Deployments file not written. Add --broadcast to deploy.");
+        }
+    }
+
+    /// @dev True when the deployment file names an IdentityRegistry that exists on this chain.
+    ///      The registry is the first contract deployed, so if it is missing, nothing recorded
+    ///      in the file is on chain (a local chain that was restarted, or a broadcast that
+    ///      never started) and the file can be replaced. A file that cannot be read as a
+    ///      deployment record also counts as recorded: this script does not replace a file it
+    ///      does not understand.
+    function _deploymentAlreadyRecorded() private view returns (bool) {
+        string memory path = _deploymentPath();
+        if (!vm.exists(path)) return false;
+
+        string memory json = vm.readFile(path);
+        try vm.parseJsonAddress(json, ".identityRegistry") returns (address recordedRegistry) {
+            return recordedRegistry.code.length > 0;
+        } catch {
+            return true;
         }
     }
 

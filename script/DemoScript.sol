@@ -52,14 +52,41 @@ abstract contract DemoScript is Script {
     }
 
     error NotATestnet(uint256 chainId);
+    error EndpointChainMismatch(uint256 endpointChainId, uint256 scriptChainId);
 
-    /// @dev Testnet only. Every entry point of every script carries this guard, so nothing here
-    ///      can send a transaction on mainnet or any other chain.
+    /// @dev Testnet only. Every entry point of every script carries this guard.
     modifier onlyTestnet() {
+        _requireTestnet();
+        _;
+    }
+
+    /// @dev Two checks, because block.chainid alone is not proof of where transactions will go.
+    ///      forge lets the operator set the chain ID the script sees (--chain, FOUNDRY_CHAIN_ID,
+    ///      chain_id in foundry.toml) and still sends to whatever chain the RPC endpoint serves.
+    ///      With such a setting, a mainnet endpoint would pass the first check. The second check
+    ///      asks the endpoint itself and stops the script if the two answers differ.
+    function _requireTestnet() internal {
         if (block.chainid != SEPOLIA_CHAIN_ID && block.chainid != ANVIL_CHAIN_ID) {
             revert NotATestnet(block.chainid);
         }
-        _;
+        (bool connected, uint256 endpointChainId) = _endpointChainId();
+        if (connected && endpointChainId != block.chainid) {
+            revert EndpointChainMismatch(endpointChainId, block.chainid);
+        }
+    }
+
+    /// @dev The chain ID reported by the RPC endpoint the script was started with. Not connected
+    ///      means there is no endpoint at all (a test, or a script run without --rpc-url), and
+    ///      then nothing can be sent anywhere. If there is an endpoint and it does not answer,
+    ///      the call reverts and the script stops. Virtual so that tests can stand in for an
+    ///      endpoint.
+    function _endpointChainId() internal virtual returns (bool connected, uint256 chainId) {
+        try vm.activeFork() returns (uint256) {
+            connected = true;
+            chainId = vm.parseUint(vm.toString(vm.rpc("eth_chainId", "[]")));
+        } catch {
+            connected = false;
+        }
     }
 
     /// @notice The addresses of every wallet in the demo, for the current chain.

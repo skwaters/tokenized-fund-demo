@@ -55,6 +55,40 @@ contract CheckAtTempPath is Check {
     }
 }
 
+/// @dev Stands in for an RPC endpoint. A forge test has none, so without this the scripts see
+///      "not connected" and only the first half of the testnet guard runs.
+abstract contract FakeEndpoint is DemoScript {
+    bool private _connected;
+    uint256 private _chainId;
+
+    function connectEndpoint(uint256 chainId_) external {
+        _connected = true;
+        _chainId = chainId_;
+    }
+
+    function _endpointChainId() internal view virtual override returns (bool, uint256) {
+        return (_connected, _chainId);
+    }
+}
+
+contract DeployWithEndpoint is Deploy, FakeEndpoint {
+    function _endpointChainId() internal view override(DemoScript, FakeEndpoint) returns (bool, uint256) {
+        return FakeEndpoint._endpointChainId();
+    }
+}
+
+contract WalkthroughWithEndpoint is Walkthrough, FakeEndpoint {
+    function _endpointChainId() internal view override(DemoScript, FakeEndpoint) returns (bool, uint256) {
+        return FakeEndpoint._endpointChainId();
+    }
+}
+
+contract CheckWithEndpoint is Check, FakeEndpoint {
+    function _endpointChainId() internal view override(DemoScript, FakeEndpoint) returns (bool, uint256) {
+        return FakeEndpoint._endpointChainId();
+    }
+}
+
 /// @notice Runs the Deploy, Walkthrough and Check scripts inside the test EVM (chain ID 31337) and
 ///         checks the wiring, the end state of the story, the deployment file and the guards.
 contract ScriptsTest is Test {
@@ -189,33 +223,86 @@ contract ScriptsTest is Test {
         assertTrue(d.desk.hasRole(d.desk.FUND_ADMIN_ROLE(), vm.addr(1004)));
     }
 
-    /// @dev Safe to run twice: a second Sepolia deploy must not silently replace the record of the first.
-    function test_deploy_onSepoliaRefusesToReplaceARecordedDeployment() public {
+    /// @dev Safe to run twice: a second deploy must not replace the record of the first.
+    function test_deploy_refusesToReplaceTheRecordOfALiveDeployment() public {
         DeployAtTempPath deployAt = new DeployAtTempPath("redeploy-guard");
-        _useSepoliaWithThrowawayKeys();
-        vm.writeFile(deployAt.path(), "{}");
-        assertEq(vm.getWallets().length, 0, "no keys registered yet");
+        deployAt.writeDeployment(deployAt.deploy(), 1);
+        string memory recordBefore = vm.readFile(deployAt.path());
 
-        vm.expectRevert(abi.encodeWithSelector(Deploy.DeploymentFileExists.selector, deployAt.path()));
+        vm.expectRevert(abi.encodeWithSelector(Deploy.DeploymentAlreadyRecorded.selector, deployAt.path()));
+        deployAt.run();
+
+        assertEq(vm.readFile(deployAt.path()), recordBefore, "the record was changed");
+        vm.removeFile(deployAt.path());
+    }
+
+    function test_deploy_onSepoliaRefusesToReplaceTheRecordOfALiveDeployment() public {
+        DeployAtTempPath deployAt = new DeployAtTempPath("redeploy-guard-sepolia");
+        _useSepoliaWithThrowawayKeys();
+        deployAt.writeDeployment(deployAt.deploy(), 1);
+        assertEq(vm.getWallets().length, 1, "only the deployer's key registered so far");
+
+        vm.expectRevert(abi.encodeWithSelector(Deploy.DeploymentAlreadyRecorded.selector, deployAt.path()));
         deployAt.run();
 
         // The guard stopped the run, but only after the keys were handed to forge. A deploy that
         // was interrupted partway can therefore still be finished with --resume.
         _assertAllKeysRegistered(deployAt.wallets());
 
-        // Asking for it explicitly lets it through.
-        vm.setEnv("ALLOW_REDEPLOY", "true");
-        deployAt.run();
-        vm.setEnv("ALLOW_REDEPLOY", "false");
-
         vm.removeFile(deployAt.path());
     }
 
-    function test_deploy_onAnvilReplacesTheRecordWithoutAsking() public {
-        DeployAtTempPath deployAt = new DeployAtTempPath("anvil-redeploy");
-        vm.writeFile(deployAt.path(), "{}");
+    /// @dev The state forge finds when it resumes an interrupted deploy: the record is written,
+    ///      the first transaction landed and the rest did not. forge runs the script again to
+    ///      collect the keys, and that run would work out addresses from the deployer's new
+    ///      nonce. It must stop before it can write them over the record.
+    function test_deploy_aResumeCannotRewriteTheRecord() public {
+        DeployAtTempPath deployAt = new DeployAtTempPath("resume");
+        DemoScript.Deployment memory d = deployAt.deploy();
+        deployAt.writeDeployment(d, 1);
+        string memory recordBefore = vm.readFile(deployAt.path());
 
+        // Only the IdentityRegistry is on chain.
+        vm.etch(address(d.compliance), "");
+        vm.etch(address(d.token), "");
+        vm.etch(address(d.tusd), "");
+        vm.etch(address(d.desk), "");
+
+        vm.expectRevert(abi.encodeWithSelector(Deploy.DeploymentAlreadyRecorded.selector, deployAt.path()));
         deployAt.run();
+
+        assertEq(vm.readFile(deployAt.path()), recordBefore, "the record was changed");
+        _assertAllKeysRegistered(deployAt.wallets());
+        vm.removeFile(deployAt.path());
+    }
+
+    /// @dev A record left over from a local chain that has since been restarted, or from a
+    ///      broadcast that never sent anything, names contracts that are not there. It does not
+    ///      stand in the way of a new deployment.
+    function test_deploy_goesAheadWhenTheRecordedContractsAreNotOnThisChain() public {
+        DeployAtTempPath deployAt = new DeployAtTempPath("stale-record");
+        DemoScript.Deployment memory stale = deployAt.deploy();
+        deployAt.writeDeployment(stale, 1);
+        vm.etch(address(stale.registry), "");
+
+        DemoScript.Deployment memory fresh = deployAt.run();
+
+        assertTrue(address(fresh.registry) != address(stale.registry));
+        assertGt(address(fresh.registry).code.length, 0);
+        vm.removeFile(deployAt.path());
+    }
+
+    /// @dev A file the script cannot read as a deployment record is left alone.
+    function test_deploy_refusesWhenTheRecordCannotBeRead() public {
+        DeployAtTempPath deployAt = new DeployAtTempPath("unreadable-record");
+        string[4] memory contents = ["{}", "", "not json", '{"identityRegistry": "not an address"}'];
+
+        for (uint256 i = 0; i < contents.length; i++) {
+            vm.writeFile(deployAt.path(), contents[i]);
+            vm.expectRevert(abi.encodeWithSelector(Deploy.DeploymentAlreadyRecorded.selector, deployAt.path()));
+            deployAt.run();
+            assertEq(vm.readFile(deployAt.path()), contents[i], "the file was changed");
+        }
 
         vm.removeFile(deployAt.path());
     }
@@ -445,5 +532,74 @@ contract ScriptsTest is Test {
 
         vm.expectRevert(abi.encodeWithSelector(DemoScript.NotATestnet.selector, uint256(chainId)));
         deployScript.deploy();
+    }
+
+    /// @dev forge lets the operator set the chain ID that the script sees, and still sends to
+    ///      whatever chain the RPC endpoint serves. Here the script sees Sepolia while the
+    ///      endpoint is mainnet. Every entry point must refuse.
+    function test_scripts_refuseWhenTheEndpointIsMainnetButTheScriptSeesSepolia() public {
+        DeployWithEndpoint deployAt = new DeployWithEndpoint();
+        WalkthroughWithEndpoint walkthroughAt = new WalkthroughWithEndpoint();
+        CheckWithEndpoint checkAt = new CheckWithEndpoint();
+        DemoScript.Deployment memory d = deployScript.deploy();
+
+        deployAt.connectEndpoint(1);
+        walkthroughAt.connectEndpoint(1);
+        checkAt.connectEndpoint(1);
+        vm.chainId(11_155_111);
+        bytes memory refusal = abi.encodeWithSelector(DemoScript.EndpointChainMismatch.selector, 1, 11_155_111);
+
+        vm.expectRevert(refusal);
+        deployAt.run();
+
+        vm.expectRevert(refusal);
+        deployAt.deploy();
+
+        vm.expectRevert(refusal);
+        walkthroughAt.run();
+
+        vm.expectRevert(refusal);
+        walkthroughAt.execute(d);
+
+        vm.expectRevert(refusal);
+        checkAt.run();
+
+        vm.expectRevert(refusal);
+        checkAt.check(d, w);
+
+        // Nothing was handed to forge to sign with.
+        assertEq(vm.getWallets().length, 1, "only the key used by the deploy above");
+    }
+
+    function test_scripts_refuseWhenTheEndpointIsMainnetButTheScriptSeesAnvil() public {
+        DeployWithEndpoint deployAt = new DeployWithEndpoint();
+        deployAt.connectEndpoint(1);
+
+        vm.expectRevert(abi.encodeWithSelector(DemoScript.EndpointChainMismatch.selector, 1, 31_337));
+        deployAt.deploy();
+    }
+
+    function test_scripts_runWhenTheEndpointServesTheChainTheScriptSees() public {
+        DeployWithEndpoint deployAt = new DeployWithEndpoint();
+        CheckWithEndpoint checkAt = new CheckWithEndpoint();
+        deployAt.connectEndpoint(31_337);
+        checkAt.connectEndpoint(31_337);
+
+        checkAt.check(deployAt.deploy(), w);
+    }
+
+    function testFuzz_scripts_refuseEveryEndpointThatServesAnotherChain(uint64 endpointChainId, bool scriptSeesSepolia)
+        public
+    {
+        uint256 scriptChainId = scriptSeesSepolia ? 11_155_111 : 31_337;
+        vm.assume(endpointChainId != scriptChainId);
+        DeployWithEndpoint deployAt = new DeployWithEndpoint();
+        deployAt.connectEndpoint(endpointChainId);
+        vm.chainId(scriptChainId);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(DemoScript.EndpointChainMismatch.selector, uint256(endpointChainId), scriptChainId)
+        );
+        deployAt.deploy();
     }
 }
