@@ -1,0 +1,28 @@
+# Secrets. Never commit these.
+.env
+.env.*
+!.env.example
+
+# Foundry build output
+out/
+cache/
+
+# Local Anvil runs. Sepolia deployments and broadcasts are kept.
+broadcast/*/31337/
+broadcast/**/dry-run/
+deployments/31337.json
+
+# Coverage
+lcov.info
+coverage/
+
+# Web
+node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/
+
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
