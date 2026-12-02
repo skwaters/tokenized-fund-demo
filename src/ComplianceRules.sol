@@ -72,6 +72,8 @@ contract ComplianceRules is AccessControlEnumerable {
     ///      expiry, freeze and (recipient only) jurisdiction. The first failing check sets the code.
     ///      The amount is not used by today's rules. It is part of the signature so that a rule
     ///      such as a holding limit can be added without changing the token.
+    ///      This answers the compliance question only. The token can still refuse a movement
+    ///      that passes here, because it is paused or the sender's balance is too low.
     /// @param from The sender, or the zero address for a mint.
     /// @param to The recipient, or the zero address for a burn.
     /// @return ok True if the movement is allowed.

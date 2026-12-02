@@ -81,6 +81,11 @@ contract FundShareToken is ERC20, ERC20Pausable, AccessControlEnumerable {
     ///      frozen, expired or in a blocked jurisdiction, so the rule "only eligible investors ever
     ///      hold shares" has no exception to explain to an auditor.
     ///
+    ///      As in the reference token, the sender does not have to be frozen first, so the shares
+    ///      in a lost wallet can be moved without another step. It follows that the transfer agent alone can move any
+    ///      investor's shares to another eligible wallet. Every use emits ForcedTransfer with the
+    ///      agent's address. In production this role would need a second approval.
+    ///
     ///      It respects pause like every other movement.
     function forcedTransfer(address from, address to, uint256 amount) external onlyRole(AGENT_ROLE) {
         // Without these two checks the low-level _update below would treat a zero sender as a
@@ -104,6 +109,9 @@ contract FundShareToken is ERC20, ERC20Pausable, AccessControlEnumerable {
 
     /// @dev OpenZeppelin v5 routes every mint, burn and transfer through _update, so this one
     ///      override puts the compliance check in front of all of them.
+    ///      The check covers the two wallets the shares move between. With transferFrom, the
+    ///      caller that spends an allowance is not checked: it never holds the shares, and the
+    ///      holder chose to give it the allowance. The ERC-3643 reference token does the same.
     function _update(address from, address to, uint256 value) internal override(ERC20, ERC20Pausable) {
         (bool ok, uint8 code) = compliance.canTransfer(from, to, value);
         if (!ok) revert TransferNotCompliant(code);

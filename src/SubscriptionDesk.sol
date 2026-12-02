@@ -21,6 +21,16 @@ import {FundShareToken} from "./FundShareToken.sol";
 ///      cent the fund does not owe. Rounding the other way would let the remaining holders be
 ///      drained a unit at a time.
 ///
+///      Pricing is simplified, and this is the simplification a reviewer should know about.
+///      An order is priced at the NAV already posted when it arrives. A real money-market fund
+///      prices each order at the next NAV worked out after it arrives (forward pricing).
+///      Pricing at a NAV that is already known lets an investor subscribe just before a post
+///      and redeem just after it, and so collect a day's interest for a few seconds of holding.
+///      That interest comes out of the cash that backs the other holders. Here the gain is
+///      limited to approved investors and to maxNavChangeBps per post, but it is not prevented.
+///      A production desk would hold subscriptions and redemptions as orders and settle them
+///      at the next NAV.
+///
 ///      ERC-3643 has no counterpart for this contract. It covers the token and its permissions,
 ///      not the primary market.
 contract SubscriptionDesk is AccessControlEnumerable, ReentrancyGuard {
@@ -51,6 +61,10 @@ contract SubscriptionDesk is AccessControlEnumerable, ReentrancyGuard {
     ///      interest. Nothing earns interest here, so when the NAV is raised the walkthrough
     ///      script mints the matching amount of tUSD to this contract to stand in for the fund's
     ///      earnings. Without that top-up the desk could not pay every holder at the new NAV.
+    ///      The top-up and setNav are two transactions and setNav does not check the cash held,
+    ///      so a subscription that lands between them leaves the desk short by that
+    ///      subscription's share of the interest. In the walkthrough every investor wallet
+    ///      belongs to the script, so nothing can land between them.
     uint256 public nav;
 
     /// @notice When the NAV was last posted (Unix time).
@@ -114,6 +128,11 @@ contract SubscriptionDesk is AccessControlEnumerable, ReentrancyGuard {
     }
 
     /// @notice Changes the NAV change limit.
+    /// @dev The limit guards against a typing mistake by the fund administrator. It is not a
+    ///      control over the fund administrator: the same role sets it, and it applies to each
+    ///      post, not to a period, so several posts in a row can move the NAV further. In
+    ///      production the limit would be set by a different party, for example the issuer's
+    ///      multisig, and paired with a limit per day.
     /// @param newMaxNavChangeBps Basis points of the current NAV, from 1 (0.01%) to 10_000 (100%).
     function setMaxNavChangeBps(uint256 newMaxNavChangeBps) external onlyRole(FUND_ADMIN_ROLE) {
         if (newMaxNavChangeBps == 0 || newMaxNavChangeBps > BPS_DENOMINATOR) {
