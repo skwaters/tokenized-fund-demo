@@ -13,6 +13,7 @@ import {
   jurisdictionToBytes,
   jurisdictionToText,
   parseAmount,
+  ratioBps,
   sharesToCash,
   shortAddress,
 } from '../src/format';
@@ -166,5 +167,29 @@ describe('jurisdictions', () => {
   it('shows raw bytes for anything that is not two upper-case letters, so it is noticed', () => {
     expect(jurisdictionToText('0x7573')).toBe('0x7573');
     expect(jurisdictionToText('0x5500')).toBe('0x5500');
+  });
+});
+
+describe('ratioBps', () => {
+  it('gives one amount as a share of another in basis points', () => {
+    expect(ratioBps(250_000n * 10n ** 18n, 500_000n * 10n ** 18n)).toBe(5_000n);
+    expect(ratioBps(500_200_000_000n, 500_200_000_000n)).toBe(10_000n);
+    expect(ratioBps(0n, 5n)).toBe(0n);
+  });
+
+  it('rounds down, so a share is never overstated', () => {
+    expect(ratioBps(1n, 3n)).toBe(3_333n);
+    expect(ratioBps(2n, 3n)).toBe(6_666n);
+    // One unit short of covering everything is not shown as 100%.
+    expect(ratioBps(999_999n, 1_000_000n)).toBe(9_999n);
+  });
+
+  it('can exceed the whole, as when the desk holds more cash than it owes', () => {
+    expect(ratioBps(3n, 2n)).toBe(15_000n);
+  });
+
+  it('has no answer when there is no whole', () => {
+    expect(ratioBps(0n, 0n)).toBeNull();
+    expect(ratioBps(5n, 0n)).toBeNull();
   });
 });

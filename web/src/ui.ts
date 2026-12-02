@@ -103,14 +103,54 @@ export function notice(kind: NoticeKind, ...children: Child[]): HTMLElement {
   return h('p', { class: `notice notice-${kind}`, role: kind === 'error' ? 'alert' : 'status' }, ...children);
 }
 
+export interface MetricOptions {
+  /** What the figure is counted in, set smaller beside it. */
+  unit?: string;
+  /** The one figure the screen leads with. */
+  lead?: boolean;
+  /** Something to show between the figure and its note, for example a meter. */
+  extra?: Child;
+}
+
 /** A headline figure on the overview. */
-export function metric(label: string, value: Child, note?: Child): HTMLElement {
+export function metric(label: string, value: Child, note?: Child, options: MetricOptions = {}): HTMLElement {
   return h(
     'div',
-    { class: 'metric' },
+    { class: options.lead ? 'metric lead' : 'metric' },
     h('div', { class: 'metric-label' }, label),
-    h('div', { class: 'metric-value' }, value),
+    h('div', { class: 'metric-value' }, value, options.unit ? h('span', { class: 'metric-unit' }, ` ${options.unit}`) : null),
+    options.extra,
     note ? h('div', { class: 'metric-note' }, note) : null,
+  );
+}
+
+/**
+ * A bar showing one amount as a share of another. It never stands alone: the words or the
+ * figure beside it say the same thing, and a screen reader is given the description.
+ * @param bps The share in basis points. More than 10,000 fills the bar and no more.
+ * @param description What the bar shows, in words.
+ * @param short True when falling short of the whole is a problem, which changes the colour.
+ */
+export function meter(bps: bigint, description: string, short = false): HTMLElement {
+  const percent = Number(bps > 10_000n ? 10_000n : bps) / 100;
+  return h(
+    'span',
+    { class: short ? 'meter short' : 'meter', role: 'img', 'aria-label': description, title: description },
+    h('span', { style: `width: ${percent}%` }),
+  );
+}
+
+/** Grey shapes in the outline of a screen, shown while it is being read from the chain. */
+export function skeleton(): HTMLElement {
+  const block = (kind: string) => h('div', { class: `skeleton-block ${kind}` });
+  return h(
+    'div',
+    { class: 'skeleton', role: 'status' },
+    h('span', { class: 'sr-only' }, 'Loading…'),
+    block('title'),
+    block('line'),
+    h('div', { class: 'skeleton-row' }, block('tile'), block('tile'), block('tile'), block('tile')),
+    block('panel'),
   );
 }
 

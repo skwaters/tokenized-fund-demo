@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <!-- A ledger: three lines on the dashboard's accent colour. Not a company's mark. -->
-  <rect width="32" height="32" rx="6" fill="#1f4e79"/>
+  <rect width="32" height="32" rx="7" fill="#0f4a96"/>
   <rect x="7" y="8.5" width="18" height="3" rx="1" fill="#fff"/>
   <rect x="7" y="14.5" width="18" height="3" rx="1" fill="#fff" opacity=".8"/>
   <rect x="7" y="20.5" width="11" height="3" rx="1" fill="#fff" opacity=".6"/>

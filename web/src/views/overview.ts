@@ -4,10 +4,10 @@ import { CONTRACT_TITLES, type ContractKey } from '../activity';
 import { requireDeployment } from '../config';
 import type { View } from '../context';
 import { loadFund, loadRoleHolders, type RoleHolders } from '../data';
-import { cashToCover, formatBps, formatCash, formatNav, formatShares, formatTimestamp, sharesToCash } from '../format';
+import { cashToCover, formatBps, formatCash, formatNav, formatShares, formatTimestamp, ratioBps, sharesToCash } from '../format';
 import { ROLE_POWERS, ROLE_TITLES } from '../roles';
 import { labelOf } from '../labels';
-import { addressNode, facts, h, linkCard, metric, section, table, type Child } from '../ui';
+import { addressNode, facts, h, linkCard, meter, metric, section, table, type Child } from '../ui';
 
 const CONTRACT_NOTES: Record<ContractKey, [string, string]> = {
   identityRegistry: [
@@ -58,10 +58,16 @@ export const overview: View = async (ctx) => {
 
   const value = sharesToCash(fund.sharesOutstanding, fund.nav);
   const needed = cashToCover(fund.sharesOutstanding, fund.nav);
-  const coverage =
-    fund.deskCash >= needed
-      ? 'Enough to redeem every share at the current NAV.'
-      : `${formatCash(needed - fund.deskCash)} tUSD short of redeeming every share at the current NAV.`;
+  const covered = fund.deskCash >= needed;
+  const coverage = covered
+    ? 'Enough to redeem every share at the current NAV.'
+    : `${formatCash(needed - fund.deskCash)} tUSD short of redeeming every share at the current NAV.`;
+  // The desk's cash against the cash it would take to redeem every share. Nothing to show before the first subscription.
+  const coverageBps = ratioBps(fund.deskCash, needed);
+  const coverageMeter =
+    coverageBps === null
+      ? null
+      : meter(coverageBps, `The desk holds ${formatBps(coverageBps)} of the cash needed to redeem every share.`, !covered);
 
   const contracts: [ContractKey, string][] = [
     ['identityRegistry', d.identityRegistry],
@@ -84,9 +90,12 @@ export const overview: View = async (ctx) => {
     h(
       'div',
       { class: 'metrics' },
-      metric('Net asset value per share', `${formatNav(fund.nav)} tUSD`, `Last posted ${formatTimestamp(fund.navUpdatedAt)}`),
+      metric('Net asset value per share', formatNav(fund.nav), `Last posted ${formatTimestamp(fund.navUpdatedAt)}`, {
+        unit: 'tUSD',
+        lead: true,
+      }),
       metric('Shares outstanding', formatShares(fund.sharesOutstanding), `Worth ${formatCash(value)} tUSD at the current NAV`),
-      metric('Cash held by the desk', `${formatCash(fund.deskCash)} tUSD`, coverage),
+      metric('Cash held by the desk', formatCash(fund.deskCash), coverage, { unit: 'tUSD', extra: coverageMeter }),
       metric('Holders', fund.holderCount, `${fund.investors.length} wallets in the investor registry`),
     ),
     section(

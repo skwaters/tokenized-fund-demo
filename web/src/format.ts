@@ -53,6 +53,14 @@ export function formatBps(bps: bigint): string {
 }
 
 /**
+ * One amount as a share of another, in basis points, rounded down: 250 of 500 -> 5000n.
+ * Null when there is no whole to be a share of.
+ */
+export function ratioBps(part: bigint, whole: bigint): bigint | null {
+  return whole === 0n ? null : (part * 10_000n) / whole;
+}
+
+/**
  * Reads an amount typed by a person, for example "1,000,000.50", into base units.
  * Returns null for anything that is not a plain non-negative decimal number, or that has more
  * decimal places than the token can hold. Nothing is rounded.

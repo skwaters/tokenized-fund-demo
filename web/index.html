@@ -8,6 +8,8 @@
     <meta name="theme-color" content="#1b2430" />
     <title>Sample Treasury Fund: testnet demo</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- Fetched early, so that the text does not change typeface a moment after it appears. -->
+    <link rel="preload" href="./node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <!-- What a chat or email client shows when the link is pasted. These need the full address of the published site. -->
     <meta property="og:type" content="website" />
@@ -24,14 +26,17 @@
   </head>
   <body>
     <p class="banner" role="note">Testnet demo. Fictional fund. Not an offer of securities.</p>
-    <header class="site">
-      <div class="brand">
-        <span class="brand-name">Sample Treasury Fund</span>
-        <span class="brand-sub" id="chain-name"></span>
-      </div>
-      <div class="wallet" id="wallet"></div>
-    </header>
-    <nav class="tabs" id="tabs" aria-label="Screens"></nav>
+    <div class="topbar">
+      <header class="site">
+        <div class="brand">
+          <img class="brand-mark" src="/favicon.svg" alt="" width="28" height="28" />
+          <span class="brand-name">Sample Treasury Fund</span>
+          <span class="chip" id="chain-name"></span>
+        </div>
+        <div class="wallet" id="wallet"></div>
+      </header>
+      <nav class="tabs" id="tabs" aria-label="Screens"></nav>
+    </div>
     <main id="view"><p class="hint">Loading…</p></main>
     <footer class="site">
       <p>

@@ -91,6 +91,8 @@ npm run dev
 
 With no settings it reads the Sepolia deployment above through a public RPC endpoint. To use your own endpoint, copy `web/.env.example` to `web/.env` and set `VITE_RPC_URL`.
 
+The RPC endpoint is the only outside service the page calls. Its typeface, Inter (SIL Open Font License 1.1), is bundled with the build, not fetched from a font service.
+
 ### Publishing the dashboard
 
 The live dashboard is the output of `npm run build`, served as static files by Cloudflare Pages. It has no server side: the page reads the chain directly. To publish a new version, build from a clean checkout so that only committed files are included, then upload:
@@ -144,7 +146,7 @@ Two further points a reviewer may ask about:
 | Coverage | The line, statement, branch and function figures quoted above. | `forge coverage --no-match-coverage "^(script\|test)/"` |
 | Deployment check | Read-only. Confirms that each recorded address holds the contract built from this source, that the contracts are wired to each other, and that each role is held by the right wallet and no other. | `forge script script/Check.s.sol --rpc-url $SEPOLIA_RPC_URL` |
 | Slither | Static analysis of `src/`. | `slither .` |
-| Dashboard unit tests | 98 Vitest tests for the pure helpers: number formatting, reason-code text, CSV export, the checks made before signing. The reason codes, role identifiers and contract interfaces are compared with the Solidity source and build output. | `cd web && npm test` |
+| Dashboard unit tests | 102 Vitest tests for the pure helpers: number formatting, reason-code text, CSV export, the checks made before signing. The reason codes, role identifiers and contract interfaces are compared with the Solidity source and build output. | `cd web && npm test` |
 | Dashboard smoke test | Starts a local chain, deploys with `script/Deploy.s.sol` and loads the overview in a browser. | `cd web && npx playwright install chromium && npm run e2e` |
 
 GitHub Actions runs the format check, build, Foundry tests, Slither, and the dashboard's type-check, unit tests and build on every push ([.github/workflows/ci.yml](.github/workflows/ci.yml)).

@@ -80,7 +80,7 @@ function draw(body: HTMLElement, all: readonly ActivityRow[], fromBlock: bigint,
       table(
         ['Time (UTC)', 'Action', 'Role', 'Addresses', 'Details', 'Transaction'],
         shown.map((row) => [
-          row.timestamp === null ? `block ${row.blockNumber}` : formatTimestamp(row.timestamp).replace(' UTC', ''),
+          h('span', { class: 'time' }, row.timestamp === null ? `block ${row.blockNumber}` : formatTimestamp(row.timestamp).replace(' UTC', '')),
           row.action,
           row.role,
           h('span', { class: 'stack' }, ...row.addresses.map((address) => addressNode(address))),

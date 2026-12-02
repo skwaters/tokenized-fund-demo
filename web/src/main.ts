@@ -6,7 +6,7 @@ import type { View, ViewContext } from './context';
 import { loadAccount, type AccountView } from './data';
 import { explainError } from './errors';
 import { shortAddress } from './format';
-import { h, notice, setContent, transactionNode, type Child } from './ui';
+import { h, notice, setContent, skeleton, transactionNode, type Child } from './ui';
 import { activity } from './views/activity';
 import { desk } from './views/desk';
 import { operations } from './views/operations';
@@ -113,7 +113,7 @@ async function draw(): Promise<void> {
 
   const banner = flash ? notice('ok', ...flash) : null;
   flash = null;
-  setContent(viewRoot, banner, h('p', { class: 'hint' }, 'Loading…'));
+  setContent(viewRoot, banner, skeleton());
 
   try {
     const block = await latestBlock();
@@ -154,6 +154,10 @@ async function start(): Promise<void> {
     );
     return;
   }
+
+  // The tabs and the outline of a screen are on the page before the first answer from the chain.
+  drawTabs();
+  setContent(viewRoot, skeleton());
 
   try {
     await assertEndpointChain();

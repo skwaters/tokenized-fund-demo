@@ -4,11 +4,11 @@ import { identityRegistryAbi } from '../abi';
 import { requireDeployment } from '../config';
 import type { View, ViewContext } from '../context';
 import { loadFund, type InvestorRow } from '../data';
-import { dateToTimestamp, formatDate, formatShares, jurisdictionToBytes, jurisdictionToText } from '../format';
+import { dateToTimestamp, formatBps, formatDate, formatShares, jurisdictionToBytes, jurisdictionToText, ratioBps } from '../format';
 import { actionForm, addressInput, needsRole, readAddress } from '../forms';
 import { standingNote, standingOf } from '../status';
 import type { ContractCall } from '../tx';
-import { addressNode, field, h, section, table, textInput, type Child } from '../ui';
+import { addressNode, field, h, meter, section, table, textInput, type Child } from '../ui';
 
 function standingBadges(row: InvestorRow, now: bigint): Child {
   const standing = standingOf(row, now);
@@ -18,6 +18,19 @@ function standingBadges(row: InvestorRow, now: bigint): Child {
     { class: 'stack' },
     h('span', {}, h('span', { class: `badge ${kind}` }, standing), row.frozen ? h('span', { class: 'badge badge-error' }, 'Frozen') : null),
     h('span', { class: 'hint' }, standingNote(row, now)),
+  );
+}
+
+/** A wallet's shares, with a bar and a figure for its part of all the shares in issue. */
+function holding(shares: bigint, total: bigint): Child {
+  const bps = ratioBps(shares, total);
+  if (bps === null) return formatShares(shares);
+  return h(
+    'span',
+    { class: 'share' },
+    h('span', { class: 'share-amount' }, formatShares(shares)),
+    meter(bps, `${formatBps(bps)} of the shares in issue`),
+    h('span', { class: 'share-percent' }, formatBps(bps)),
   );
 }
 
@@ -133,7 +146,7 @@ export const registry: View = async (ctx) => {
         standingBadges(row, now),
         jurisdictionToText(row.jurisdiction) || 'Not set',
         row.expiresAt === 0n ? 'Not set' : formatDate(row.expiresAt),
-        formatShares(row.shares),
+        holding(row.shares, fund.sharesOutstanding),
       ]),
       { empty: 'No wallets are in the registry yet.', title: 0 },
     ),
