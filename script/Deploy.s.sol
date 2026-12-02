@@ -15,7 +15,17 @@ import {SubscriptionDesk} from "../src/SubscriptionDesk.sol";
 /// @dev Local:   forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
 ///      Sepolia: forge script script/Deploy.s.sol --rpc-url $SEPOLIA_RPC_URL --broadcast --verify
 contract Deploy is DemoScript {
+    error DeploymentFileExists(string path);
+
     function run() external onlyTestnet returns (Deployment memory d) {
+        // Safe to run twice. On Sepolia a second run would replace deployments/11155111.json and
+        // leave the dashboard and the walkthrough pointing at new contracts, with the first set
+        // orphaned on chain. Refuse unless that is asked for with ALLOW_REDEPLOY=true. A local
+        // Anvil chain starts empty on every restart, so there the file is simply replaced.
+        if (block.chainid == SEPOLIA_CHAIN_ID && vm.exists(_deploymentPath()) && !vm.envOr("ALLOW_REDEPLOY", false)) {
+            revert DeploymentFileExists(_deploymentPath());
+        }
+
         // A lower bound for the dashboard's event scan: the contracts are created after this block.
         uint256 deploymentBlock = block.number;
 
@@ -62,7 +72,7 @@ contract Deploy is DemoScript {
         console2.log("SubscriptionDesk:   ", address(d.desk));
     }
 
-    function _writeDeployment(Deployment memory d, uint256 deploymentBlock) private {
+    function _writeDeployment(Deployment memory d, uint256 deploymentBlock) internal {
         Wallets memory w = wallets();
 
         // Wallet addresses are public. They let the dashboard label each party by name.

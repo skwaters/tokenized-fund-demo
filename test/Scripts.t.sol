@@ -5,13 +5,62 @@ import {Test} from "forge-std/Test.sol";
 import {DemoScript} from "../script/DemoScript.sol";
 import {Deploy} from "../script/Deploy.s.sol";
 import {Walkthrough} from "../script/Walkthrough.s.sol";
+import {Check} from "../script/Check.s.sol";
 import {ReasonCodes} from "../src/ReasonCodes.sol";
+import {TestUSD} from "../src/TestUSD.sol";
 
-/// @notice Runs the Deploy and Walkthrough scripts inside the test EVM (chain ID 31337) and checks
-///         the wiring, the end state of the story and the testnet guard.
+/// @dev Script variants that use a temporary file under deployments/ in place of the real
+///      deployments/<chainid>.json, so a test can never read or replace a real deployment record.
+contract DeployAtTempPath is Deploy {
+    string private _name;
+
+    constructor(string memory name_) {
+        _name = name_;
+    }
+
+    function _deploymentPath() internal view override returns (string memory) {
+        return string.concat(vm.projectRoot(), "/deployments/test-", _name, ".json");
+    }
+
+    function path() external view returns (string memory) {
+        return _deploymentPath();
+    }
+
+    function writeDeployment(Deployment memory d, uint256 deploymentBlock) external {
+        _writeDeployment(d, deploymentBlock);
+    }
+}
+
+contract WalkthroughAtTempPath is Walkthrough {
+    string private _name;
+
+    constructor(string memory name_) {
+        _name = name_;
+    }
+
+    function _deploymentPath() internal view override returns (string memory) {
+        return string.concat(vm.projectRoot(), "/deployments/test-", _name, ".json");
+    }
+}
+
+contract CheckAtTempPath is Check {
+    string private _name;
+
+    constructor(string memory name_) {
+        _name = name_;
+    }
+
+    function _deploymentPath() internal view override returns (string memory) {
+        return string.concat(vm.projectRoot(), "/deployments/test-", _name, ".json");
+    }
+}
+
+/// @notice Runs the Deploy, Walkthrough and Check scripts inside the test EVM (chain ID 31337) and
+///         checks the wiring, the end state of the story, the deployment file and the guards.
 contract ScriptsTest is Test {
     Deploy internal deployScript;
     Walkthrough internal walkthrough;
+    Check internal checkScript;
     DemoScript.Wallets internal w;
 
     bytes32 internal constant ADMIN_ROLE = 0x00;
@@ -19,11 +68,31 @@ contract ScriptsTest is Test {
     function setUp() public {
         deployScript = new Deploy();
         walkthrough = new Walkthrough();
+        checkScript = new Check();
         w = deployScript.wallets();
 
         // Inside a forge test the Anvil accounts start empty. Give the deployer some ETH, as a
         // faucet would on Sepolia, so that step 0 of the walkthrough has something to hand out.
         vm.deal(w.issuer, 1 ether);
+    }
+
+    /// @dev Switches to Sepolia's chain ID, where keys come from the environment, and sets
+    ///      throwaway keys (the numbers 1001 to 1008).
+    function _useSepoliaWithThrowawayKeys() internal {
+        vm.chainId(11_155_111);
+        string[8] memory names = [
+            "DEPLOYER_KEY",
+            "COMPLIANCE_KEY",
+            "AGENT_KEY",
+            "FUND_ADMIN_KEY",
+            "BANK_KEY",
+            "ASSET_MANAGER_KEY",
+            "ASSET_MANAGER_NEW_KEY",
+            "UNAPPROVED_KEY"
+        ];
+        for (uint256 i = 0; i < names.length; i++) {
+            vm.setEnv(names[i], vm.toString(bytes32(uint256(1001 + i))));
+        }
     }
 
     // ------------------------------------------------------------------
@@ -82,22 +151,9 @@ contract ScriptsTest is Test {
         }
     }
 
-    /// @dev On Sepolia the keys come from the environment. The keys set here are throwaway numbers.
+    /// @dev On Sepolia the keys come from the environment.
     function test_deploy_onSepoliaReadsKeysFromTheEnvironment() public {
-        vm.chainId(11_155_111);
-        string[8] memory names = [
-            "DEPLOYER_KEY",
-            "COMPLIANCE_KEY",
-            "AGENT_KEY",
-            "FUND_ADMIN_KEY",
-            "BANK_KEY",
-            "ASSET_MANAGER_KEY",
-            "ASSET_MANAGER_NEW_KEY",
-            "UNAPPROVED_KEY"
-        ];
-        for (uint256 i = 0; i < names.length; i++) {
-            vm.setEnv(names[i], vm.toString(bytes32(uint256(1001 + i))));
-        }
+        _useSepoliaWithThrowawayKeys();
 
         DemoScript.Wallets memory sepoliaWallets = deployScript.wallets();
         assertEq(sepoliaWallets.issuer, vm.addr(1001));
@@ -108,6 +164,78 @@ contract ScriptsTest is Test {
         assertTrue(d.registry.hasRole(d.registry.COMPLIANCE_ROLE(), vm.addr(1002)));
         assertTrue(d.token.hasRole(d.token.AGENT_ROLE(), vm.addr(1003)));
         assertTrue(d.desk.hasRole(d.desk.FUND_ADMIN_ROLE(), vm.addr(1004)));
+    }
+
+    /// @dev Safe to run twice: a second Sepolia deploy must not silently replace the record of the first.
+    function test_deploy_onSepoliaRefusesToReplaceARecordedDeployment() public {
+        DeployAtTempPath deployAt = new DeployAtTempPath("redeploy-guard");
+        _useSepoliaWithThrowawayKeys();
+        vm.writeFile(deployAt.path(), "{}");
+
+        vm.expectRevert(abi.encodeWithSelector(Deploy.DeploymentFileExists.selector, deployAt.path()));
+        deployAt.run();
+
+        // Asking for it explicitly lets it through.
+        vm.setEnv("ALLOW_REDEPLOY", "true");
+        deployAt.run();
+        vm.setEnv("ALLOW_REDEPLOY", "false");
+
+        vm.removeFile(deployAt.path());
+    }
+
+    function test_deploy_onAnvilReplacesTheRecordWithoutAsking() public {
+        DeployAtTempPath deployAt = new DeployAtTempPath("anvil-redeploy");
+        vm.writeFile(deployAt.path(), "{}");
+
+        deployAt.run();
+
+        vm.removeFile(deployAt.path());
+    }
+
+    // ------------------------------------------------------------------
+    // Deployment file: written by Deploy, read by Walkthrough and Check
+    // ------------------------------------------------------------------
+
+    function test_deploymentFile_roundTripsThroughWalkthroughAndCheck() public {
+        DeployAtTempPath deployAt = new DeployAtTempPath("round-trip");
+        WalkthroughAtTempPath walkthroughAt = new WalkthroughAtTempPath("round-trip");
+        CheckAtTempPath checkAt = new CheckAtTempPath("round-trip");
+
+        DemoScript.Deployment memory d = deployAt.deploy();
+        deployAt.writeDeployment(d, 42);
+
+        string memory json = vm.readFile(deployAt.path());
+        assertEq(vm.parseJsonUint(json, ".chainId"), 31_337);
+        assertEq(vm.parseJsonUint(json, ".deploymentBlock"), 42);
+        assertEq(vm.parseJsonAddress(json, ".identityRegistry"), address(d.registry));
+        assertEq(vm.parseJsonAddress(json, ".complianceRules"), address(d.compliance));
+        assertEq(vm.parseJsonAddress(json, ".fundShareToken"), address(d.token));
+        assertEq(vm.parseJsonAddress(json, ".testUSD"), address(d.tusd));
+        assertEq(vm.parseJsonAddress(json, ".subscriptionDesk"), address(d.desk));
+        assertEq(vm.parseJsonAddress(json, ".wallets.issuer"), w.issuer);
+        assertEq(vm.parseJsonAddress(json, ".wallets.exampleBank"), w.exampleBank);
+        assertEq(vm.parseJsonAddress(json, ".wallets.unapprovedWallet"), w.unapprovedWallet);
+
+        // Each script finds the contracts through the file alone.
+        checkAt.run();
+        walkthroughAt.run();
+        checkAt.run();
+        assertEq(d.token.totalSupply(), 500_000e18);
+
+        vm.removeFile(deployAt.path());
+    }
+
+    function test_check_refusesAFileWrittenForAnotherChain() public {
+        DeployAtTempPath deployAt = new DeployAtTempPath("wrong-chain");
+        CheckAtTempPath checkAt = new CheckAtTempPath("wrong-chain");
+        deployAt.writeDeployment(deployAt.deploy(), 1);
+
+        // The file says 31337, but the node now reports Sepolia.
+        vm.chainId(11_155_111);
+        vm.expectRevert(abi.encodeWithSelector(Check.ChainIdMismatch.selector, 31_337, 11_155_111));
+        checkAt.run();
+
+        vm.removeFile(deployAt.path());
     }
 
     // ------------------------------------------------------------------
@@ -178,6 +306,67 @@ contract ScriptsTest is Test {
     }
 
     // ------------------------------------------------------------------
+    // Check
+    // ------------------------------------------------------------------
+
+    function test_check_passesOnAFreshDeploymentAndAfterTheWalkthrough() public {
+        DemoScript.Deployment memory d = deployScript.deploy();
+        checkScript.check(d, w);
+
+        walkthrough.execute(d);
+        checkScript.check(d, w);
+    }
+
+    function test_check_failsWhenARoleIsMissing() public {
+        DemoScript.Deployment memory d = deployScript.deploy();
+        bytes32 fundAdminRole = d.desk.FUND_ADMIN_ROLE();
+        vm.prank(w.issuer);
+        d.desk.revokeRole(fundAdminRole, w.fundAdmin);
+
+        vm.expectRevert(abi.encodeWithSelector(Check.ChecksFailed.selector, 1));
+        checkScript.check(d, w);
+    }
+
+    function test_check_failsWhenTheIssuerHoldsAnOperatingRole() public {
+        DemoScript.Deployment memory d = deployScript.deploy();
+        bytes32 agentRole = d.token.AGENT_ROLE();
+        vm.prank(w.issuer);
+        d.token.grantRole(agentRole, w.issuer);
+
+        vm.expectRevert(abi.encodeWithSelector(Check.ChecksFailed.selector, 1));
+        checkScript.check(d, w);
+    }
+
+    function test_check_failsWhenARecordedAddressHasNoContract() public {
+        DemoScript.Deployment memory d = deployScript.deploy();
+        d.tusd = TestUSD(makeAddr("nothing deployed here"));
+
+        vm.expectRevert(abi.encodeWithSelector(Check.ChecksFailed.selector, 1));
+        checkScript.check(d, w);
+    }
+
+    /// @dev The code at the TestUSD address is swapped for different code. Every other check
+    ///      still passes, so only the bytecode comparison can catch it.
+    function test_check_failsWhenTheBytecodeIsNotThisBuild() public {
+        DemoScript.Deployment memory d = deployScript.deploy();
+        vm.etch(address(d.tusd), address(d.token).code);
+
+        vm.expectRevert(abi.encodeWithSelector(Check.ChecksFailed.selector, 1));
+        checkScript.check(d, w);
+    }
+
+    /// @dev A desk from one deployment recorded alongside the contracts of another fails four
+    ///      checks: both of its token links, the minter role and its bytecode.
+    function test_check_failsWhenContractsFromTwoDeploymentsAreMixed() public {
+        DemoScript.Deployment memory d = deployScript.deploy();
+        DemoScript.Deployment memory other = deployScript.deploy();
+        d.desk = other.desk;
+
+        vm.expectRevert(abi.encodeWithSelector(Check.ChecksFailed.selector, 4));
+        checkScript.check(d, w);
+    }
+
+    // ------------------------------------------------------------------
     // Testnet guard
     // ------------------------------------------------------------------
 
@@ -196,6 +385,12 @@ contract ScriptsTest is Test {
 
         vm.expectRevert(abi.encodeWithSelector(DemoScript.NotATestnet.selector, 1));
         walkthrough.execute(d);
+
+        vm.expectRevert(abi.encodeWithSelector(DemoScript.NotATestnet.selector, 1));
+        checkScript.run();
+
+        vm.expectRevert(abi.encodeWithSelector(DemoScript.NotATestnet.selector, 1));
+        checkScript.check(d, w);
     }
 
     function testFuzz_scripts_refuseEveryChainExceptSepoliaAndAnvil(uint64 chainId) public {

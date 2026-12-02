@@ -12,8 +12,12 @@ remappings = [
     "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
     "forge-std/=lib/forge-std/src/",
 ]
-# The deploy script writes deployments/<chainid>.json and the walkthrough reads it.
-fs_permissions = [{ access = "read-write", path = "./deployments" }]
+# The deploy script writes deployments/<chainid>.json, and the walkthrough and check scripts read
+# it. The permission test reads each contract's compiled interface from out/.
+fs_permissions = [
+    { access = "read-write", path = "./deployments" },
+    { access = "read", path = "./out" },
+]
 
 [fuzz]
 runs = 1000

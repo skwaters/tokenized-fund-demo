@@ -98,7 +98,32 @@ abstract contract DemoScript is Script {
     }
 
     /// @dev deployments/<chainid>.json, for example deployments/11155111.json.
-    function _deploymentPath() internal view returns (string memory) {
+    ///      Virtual so that tests can point the scripts at a temporary file.
+    function _deploymentPath() internal view virtual returns (string memory) {
         return string.concat(vm.projectRoot(), "/deployments/", vm.toString(block.chainid), ".json");
+    }
+
+    /// @dev The contract addresses recorded by the Deploy script.
+    function _readDeployment() internal view returns (Deployment memory d) {
+        string memory json = vm.readFile(_deploymentPath());
+        d.registry = IdentityRegistry(vm.parseJsonAddress(json, ".identityRegistry"));
+        d.compliance = ComplianceRules(vm.parseJsonAddress(json, ".complianceRules"));
+        d.token = FundShareToken(vm.parseJsonAddress(json, ".fundShareToken"));
+        d.tusd = TestUSD(vm.parseJsonAddress(json, ".testUSD"));
+        d.desk = SubscriptionDesk(vm.parseJsonAddress(json, ".subscriptionDesk"));
+    }
+
+    /// @dev The wallet addresses recorded by the Deploy script. They are public, so a script that
+    ///      only reads the chain (Check) needs no private keys.
+    function _readWallets() internal view returns (Wallets memory w) {
+        string memory json = vm.readFile(_deploymentPath());
+        w.issuer = vm.parseJsonAddress(json, ".wallets.issuer");
+        w.complianceOfficer = vm.parseJsonAddress(json, ".wallets.complianceOfficer");
+        w.transferAgent = vm.parseJsonAddress(json, ".wallets.transferAgent");
+        w.fundAdmin = vm.parseJsonAddress(json, ".wallets.fundAdmin");
+        w.exampleBank = vm.parseJsonAddress(json, ".wallets.exampleBank");
+        w.exampleAssetManager = vm.parseJsonAddress(json, ".wallets.exampleAssetManager");
+        w.exampleAssetManagerNewWallet = vm.parseJsonAddress(json, ".wallets.exampleAssetManagerNewWallet");
+        w.unapprovedWallet = vm.parseJsonAddress(json, ".wallets.unapprovedWallet");
     }
 }

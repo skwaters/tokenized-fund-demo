@@ -4,11 +4,6 @@ pragma solidity 0.8.28;
 import {console2} from "forge-std/console2.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {DemoScript} from "./DemoScript.sol";
-import {IdentityRegistry} from "../src/IdentityRegistry.sol";
-import {ComplianceRules} from "../src/ComplianceRules.sol";
-import {FundShareToken} from "../src/FundShareToken.sol";
-import {TestUSD} from "../src/TestUSD.sol";
-import {SubscriptionDesk} from "../src/SubscriptionDesk.sol";
 
 /// @notice Plays the demo story end to end against a fresh deployment, with each party signing
 ///         its own transactions.
@@ -197,18 +192,5 @@ contract Walkthrough is DemoScript {
         console2.log(
             "  Example Asset Manager shares (new):  ", d.token.balanceOf(w.exampleAssetManagerNewWallet) / 1e18
         );
-    }
-
-    // ------------------------------------------------------------------
-    // Deployment file
-    // ------------------------------------------------------------------
-
-    function _readDeployment() private view returns (Deployment memory d) {
-        string memory json = vm.readFile(_deploymentPath());
-        d.registry = IdentityRegistry(vm.parseJsonAddress(json, ".identityRegistry"));
-        d.compliance = ComplianceRules(vm.parseJsonAddress(json, ".complianceRules"));
-        d.token = FundShareToken(vm.parseJsonAddress(json, ".fundShareToken"));
-        d.tusd = TestUSD(vm.parseJsonAddress(json, ".testUSD"));
-        d.desk = SubscriptionDesk(vm.parseJsonAddress(json, ".subscriptionDesk"));
     }
 }
