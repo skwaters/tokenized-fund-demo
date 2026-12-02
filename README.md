@@ -5,7 +5,7 @@ A small, working tokenized money-market fund on the Sepolia testnet: five contra
 > **Testnet demo. Fictional fund. Not an offer of securities.**
 > "Sample Treasury Fund", "Example Bank", "Example Asset Manager" and "Test USD" are made-up names. Nothing here has any value.
 
-- **Live dashboard:** not published yet. The link goes here.
+- **Live dashboard:** https://tokenized-fund-demo.pages.dev (read-only without a wallet)
 - **Demo video:** not recorded yet. The link goes here.
 - **Architecture note for IT and risk teams:** [docs/architecture.md](docs/architecture.md)
 
@@ -90,6 +90,17 @@ npm run dev
 ```
 
 With no settings it reads the Sepolia deployment above through a public RPC endpoint. To use your own endpoint, copy `web/.env.example` to `web/.env` and set `VITE_RPC_URL`.
+
+### Publishing the dashboard
+
+The live dashboard is the output of `npm run build`, served as static files by Cloudflare Pages. It has no server side: the page reads the chain directly. To publish a new version, build from a clean checkout so that only committed files are included, then upload:
+
+```
+cd web
+npm ci
+npm run build
+npx wrangler pages deploy dist --project-name tokenized-fund-demo --branch main
+```
 
 ## The story the walkthrough plays
 
