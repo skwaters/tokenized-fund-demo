@@ -112,6 +112,19 @@ contract IdentityRegistryTest is BaseTest {
         registry.approveInvestor(bank, bytes2(0), _oneYearFromNow());
     }
 
+    /// @dev The rules compare jurisdictions byte for byte, so the registry accepts one spelling
+    ///      only: two upper-case letters.
+    function test_approveInvestor_revertsOnAJurisdictionThatIsNotTwoUpperCaseLetters() public {
+        bytes2[5] memory malformed = [bytes2("us"), "Us", "U1", bytes2(0x5500), bytes2(0x0055)];
+
+        for (uint256 i = 0; i < malformed.length; i++) {
+            vm.expectRevert(IdentityRegistry.InvalidJurisdiction.selector);
+            vm.prank(complianceOfficer);
+            registry.approveInvestor(bank, malformed[i], _oneYearFromNow());
+        }
+        assertFalse(registry.isApproved(bank));
+    }
+
     function test_approveInvestor_revertsWhenExpiryIsNotInTheFuture() public {
         uint64 nowTs = uint64(block.timestamp);
 
@@ -186,6 +199,18 @@ contract IdentityRegistryTest is BaseTest {
         vm.expectRevert(IdentityRegistry.InvalidJurisdiction.selector);
         vm.prank(complianceOfficer);
         registry.setJurisdiction(bank, bytes2(0));
+    }
+
+    function test_setJurisdiction_revertsOnAJurisdictionThatIsNotTwoUpperCaseLetters() public {
+        _approveInvestor(bank, US);
+        bytes2[5] memory malformed = [bytes2("gb"), "Gb", "G1", bytes2(0x4700), bytes2(0x0047)];
+
+        for (uint256 i = 0; i < malformed.length; i++) {
+            vm.expectRevert(IdentityRegistry.InvalidJurisdiction.selector);
+            vm.prank(complianceOfficer);
+            registry.setJurisdiction(bank, malformed[i]);
+        }
+        assertEq(registry.getInvestor(bank).jurisdiction, US);
     }
 
     function test_setJurisdiction_revertsForNonComplianceCaller() public {

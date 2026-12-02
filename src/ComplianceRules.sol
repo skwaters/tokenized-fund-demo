@@ -2,6 +2,7 @@
 pragma solidity 0.8.28;
 
 import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {CountryCodes} from "./CountryCodes.sol";
 import {IdentityRegistry} from "./IdentityRegistry.sol";
 import {ReasonCodes} from "./ReasonCodes.sol";
 
@@ -38,9 +39,9 @@ contract ComplianceRules is AccessControl {
     // ------------------------------------------------------------------
 
     /// @notice Stops investors in a jurisdiction from receiving shares.
-    /// @param jurisdiction ISO 3166-1 alpha-2 country code, for example "US".
+    /// @param jurisdiction ISO 3166-1 alpha-2 country code in upper case, for example "US".
     function blockJurisdiction(bytes2 jurisdiction) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        if (jurisdiction == bytes2(0)) revert InvalidJurisdiction();
+        if (!CountryCodes.isValid(jurisdiction)) revert InvalidJurisdiction();
         if (_blocked[jurisdiction]) revert JurisdictionAlreadyBlocked(jurisdiction);
 
         _blocked[jurisdiction] = true;

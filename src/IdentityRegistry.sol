@@ -3,6 +3,7 @@ pragma solidity 0.8.28;
 
 import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
+import {CountryCodes} from "./CountryCodes.sol";
 
 /// @title Identity registry
 /// @notice The fund's list of investor wallets. For each wallet it records whether the investor is
@@ -20,7 +21,7 @@ contract IdentityRegistry is AccessControl {
     /// @notice One wallet's record. Packs into a single storage slot.
     /// @param approved True once the investor has passed onboarding and until revoked.
     /// @param frozen True while the compliance officer has frozen the wallet.
-    /// @param jurisdiction ISO 3166-1 alpha-2 country code, for example "US".
+    /// @param jurisdiction ISO 3166-1 alpha-2 country code in upper case, for example "US".
     /// @param expiresAt Unix time at which the approval lapses. The approval is valid before this time.
     struct Investor {
         bool approved;
@@ -61,9 +62,10 @@ contract IdentityRegistry is AccessControl {
 
     /// @notice Approves an investor wallet, or renews an existing approval with new details.
     /// @dev Does not change the frozen flag. A frozen wallet stays frozen until unfreeze is called.
+    /// @param jurisdiction ISO 3166-1 alpha-2 country code in upper case, for example "US".
     function approveInvestor(address wallet, bytes2 jurisdiction, uint64 expiresAt) external onlyRole(COMPLIANCE_ROLE) {
         if (wallet == address(0)) revert ZeroAddress();
-        if (jurisdiction == bytes2(0)) revert InvalidJurisdiction();
+        if (!CountryCodes.isValid(jurisdiction)) revert InvalidJurisdiction();
         // Seconds of timestamp drift cannot matter to an expiry measured in months.
         // forge-lint: disable-next-line(block-timestamp)
         if (expiresAt <= block.timestamp) revert ExpiryNotInFuture(expiresAt);
@@ -90,8 +92,9 @@ contract IdentityRegistry is AccessControl {
     }
 
     /// @notice Changes the jurisdiction of an approved investor.
+    /// @param jurisdiction ISO 3166-1 alpha-2 country code in upper case, for example "US".
     function setJurisdiction(address wallet, bytes2 jurisdiction) external onlyRole(COMPLIANCE_ROLE) {
-        if (jurisdiction == bytes2(0)) revert InvalidJurisdiction();
+        if (!CountryCodes.isValid(jurisdiction)) revert InvalidJurisdiction();
         Investor storage record = _investors[wallet];
         if (!record.approved) revert InvestorNotApproved(wallet);
 

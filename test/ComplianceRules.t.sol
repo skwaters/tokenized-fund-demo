@@ -86,6 +86,41 @@ contract ComplianceRulesTest is BaseTest {
         compliance.blockJurisdiction(bytes2(0));
     }
 
+    function test_blockJurisdiction_revertsOnACodeThatIsNotTwoUpperCaseLetters() public {
+        bytes2[5] memory malformed = [bytes2("xx"), "Xx", "X1", bytes2(0x5800), bytes2(0x0058)];
+
+        for (uint256 i = 0; i < malformed.length; i++) {
+            vm.expectRevert(ComplianceRules.InvalidJurisdiction.selector);
+            vm.prank(issuer);
+            compliance.blockJurisdiction(malformed[i]);
+            assertFalse(compliance.isJurisdictionBlocked(malformed[i]));
+        }
+    }
+
+    /// @dev Found by the security review. The block list and the registry are written by two
+    ///      different roles and compared byte for byte. While both accepted any two bytes, an
+    ///      investor recorded as "xx" was not stopped by a block on "XX". Now neither side can
+    ///      hold anything but the upper-case form, so the two always agree.
+    function test_block_cannotBeSidesteppedByRecordingTheCodeInLowerCase() public {
+        _blockJurisdiction(XX);
+
+        vm.expectRevert(IdentityRegistry.InvalidJurisdiction.selector);
+        vm.prank(complianceOfficer);
+        registry.approveInvestor(bank, "xx", _oneYearFromNow());
+
+        _approveInvestor(bank, US);
+        vm.expectRevert(IdentityRegistry.InvalidJurisdiction.selector);
+        vm.prank(complianceOfficer);
+        registry.setJurisdiction(bank, "xx");
+
+        // Recorded in the one accepted form, the block applies.
+        vm.prank(complianceOfficer);
+        registry.setJurisdiction(bank, XX);
+        (bool ok, uint8 code) = compliance.canReceive(bank);
+        assertFalse(ok);
+        assertEq(code, ReasonCodes.RECIPIENT_JURISDICTION_BLOCKED);
+    }
+
     function test_blockJurisdiction_revertsForNonIssuer() public {
         _expectMissingRole(outsider, ADMIN_ROLE);
         vm.prank(outsider);
