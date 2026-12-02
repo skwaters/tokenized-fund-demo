@@ -1,0 +1,163 @@
+// Page shell: the header, the tabs, the wallet button, and drawing the chosen screen.
+
+import { assertEndpointChain, latestBlock } from './chain';
+import { chainId, chainName, deployment } from './config';
+import type { View, ViewContext } from './context';
+import { loadAccount, type AccountView } from './data';
+import { explainError } from './errors';
+import { shortAddress } from './format';
+import { h, notice, setContent, transactionNode, type Child } from './ui';
+import { activity } from './views/activity';
+import { overview } from './views/overview';
+import { connectWallet, getWallet, initWallet, onWalletChange, switchWalletChain, walletReady } from './wallet';
+
+interface Screen {
+  path: string;
+  title: string;
+  /** Who the screen is for, shown under the tab. */
+  audience: string;
+  view: View;
+}
+
+const screens: Screen[] = [
+  { path: '/', title: 'Fund overview', audience: 'Anyone', view: overview },
+  { path: '/activity', title: 'Activity log', audience: 'Anyone', view: activity },
+];
+
+const viewRoot = document.getElementById('view')!;
+const tabsRoot = document.getElementById('tabs')!;
+const walletRoot = document.getElementById('wallet')!;
+
+/** A confirmation to show above the screen the next time it is drawn. */
+let flash: Child[] | null = null;
+/** Counts draws, so that a slow one cannot overwrite a newer one. */
+let drawing = 0;
+
+function currentScreen(): Screen {
+  const path = location.hash.replace(/^#/, '') || '/';
+  return screens.find((screen) => screen.path === path) ?? screens[0]!;
+}
+
+function drawTabs(): void {
+  const current = currentScreen();
+  setContent(
+    tabsRoot,
+    ...screens.map((screen) =>
+      h(
+        'a',
+        { href: `#${screen.path}`, class: screen === current ? 'tab current' : 'tab', 'aria-current': screen === current ? 'page' : undefined },
+        h('span', { class: 'tab-title' }, screen.title),
+        h('span', { class: 'tab-audience' }, screen.audience),
+      ),
+    ),
+  );
+}
+
+function roleBadges(account: AccountView): HTMLElement[] {
+  const titles = [
+    account.isIssuer && 'Issuer',
+    account.isComplianceOfficer && 'Compliance officer',
+    account.isTransferAgent && 'Transfer agent',
+    account.isFundAdmin && 'Fund administrator',
+    account.approved && 'Investor',
+  ].filter((title): title is string => typeof title === 'string');
+  return (titles.length > 0 ? titles : ['No role']).map((title) => h('span', { class: 'badge' }, title));
+}
+
+function drawWallet(account: AccountView | null): void {
+  const wallet = getWallet();
+  const act = (label: string, run: () => Promise<void>) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        onClick: async () => {
+          try {
+            await run();
+          } catch (error) {
+            setContent(walletRoot, notice('error', explainError(error)));
+          }
+        },
+      },
+      label,
+    );
+
+  if (!wallet.available) {
+    setContent(walletRoot, h('span', { class: 'hint' }, 'Read-only: no wallet extension found.'));
+  } else if (!wallet.account) {
+    setContent(walletRoot, h('span', { class: 'hint' }, 'Read-only.'), act('Connect wallet', connectWallet));
+  } else {
+    const address = h('span', { class: 'mono', title: wallet.account }, shortAddress(wallet.account));
+    setContent(
+      walletRoot,
+      address,
+      ...(account ? roleBadges(account) : []),
+      walletReady() ? null : act(`Switch wallet to ${chainName}`, switchWalletChain),
+    );
+  }
+}
+
+async function draw(): Promise<void> {
+  const token = ++drawing;
+  const screen = currentScreen();
+  drawTabs();
+  document.title = `${screen.title} · Sample Treasury Fund: testnet demo`;
+
+  const banner = flash ? notice('ok', ...flash) : null;
+  flash = null;
+  setContent(viewRoot, banner, h('p', { class: 'hint' }, 'Loading…'));
+
+  try {
+    const block = await latestBlock();
+    const wallet = getWallet();
+    const account = wallet.account ? await loadAccount(wallet.account, block) : null;
+    if (token !== drawing) return;
+    drawWallet(account);
+
+    const ctx: ViewContext = {
+      block,
+      wallet,
+      account,
+      canSign: walletReady(),
+      done(message, transactionHash) {
+        flash = transactionHash ? [message, ' Transaction: ', transactionNode(transactionHash), '.'] : [message];
+        void draw();
+      },
+    };
+    const content = await screen.view(ctx);
+    if (token !== drawing) return;
+    setContent(viewRoot, banner, content);
+  } catch (error) {
+    if (token !== drawing) return;
+    setContent(viewRoot, banner, notice('error', 'This screen could not be loaded. ', explainError(error)));
+  }
+}
+
+async function start(): Promise<void> {
+  document.getElementById('chain-name')!.textContent = chainName;
+
+  if (!deployment) {
+    setContent(
+      viewRoot,
+      notice(
+        'error',
+        `No deployment was found for chain ${chainId}. The dashboard reads deployments/${chainId}.json, which the Deploy script writes.`,
+      ),
+    );
+    return;
+  }
+
+  try {
+    await assertEndpointChain();
+  } catch (error) {
+    setContent(viewRoot, notice('error', explainError(error)));
+    return;
+  }
+
+  await initWallet();
+  onWalletChange(() => void draw());
+  window.addEventListener('hashchange', () => void draw());
+  await draw();
+}
+
+void start();

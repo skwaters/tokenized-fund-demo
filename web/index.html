@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Dashboard for the Sample Treasury Fund, a fictional tokenized money-market fund on the Sepolia testnet. Testnet demo. Not an offer of securities." />
+    <meta name="robots" content="noindex" />
+    <title>Sample Treasury Fund: testnet demo</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <p class="banner" role="note">Testnet demo. Fictional fund. Not an offer of securities.</p>
+    <header class="site">
+      <div class="brand">
+        <span class="brand-name">Sample Treasury Fund</span>
+        <span class="brand-sub" id="chain-name"></span>
+      </div>
+      <div class="wallet" id="wallet"></div>
+    </header>
+    <nav class="tabs" id="tabs" aria-label="Screens"></nav>
+    <main id="view"><p class="hint">Loading…</p></main>
+    <footer class="site">
+      <p>
+        Testnet demo. Fictional fund. Not an offer of securities. “Sample Treasury Fund”, “Example Bank”,
+        “Example Asset Manager” and “Test USD” are made-up names. Nothing here has any value.
+      </p>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,232 @@
+// Everything the screens read from the chain.
+
+import type { Address, Hex } from 'viem';
+import { complianceRulesAbi, fundShareTokenAbi, identityRegistryAbi, subscriptionDeskAbi, testUSDAbi } from './abi';
+import type { ContractKey } from './activity';
+import { publicClient, reading, type BlockRef } from './chain';
+import { requireDeployment } from './config';
+import { ROLE_IDS, type RoleName } from './roles';
+
+export interface InvestorRow {
+  wallet: Address;
+  approved: boolean;
+  frozen: boolean;
+  /** bytes2, for example 0x5553 for "US". */
+  jurisdiction: Hex;
+  expiresAt: bigint;
+  shares: bigint;
+}
+
+export interface FundSnapshot {
+  /** tUSD units per whole share (6 decimals). */
+  nav: bigint;
+  navUpdatedAt: bigint;
+  maxNavChangeBps: bigint;
+  /** Share units (18 decimals). */
+  sharesOutstanding: bigint;
+  /** tUSD units held by the desk (6 decimals). */
+  deskCash: bigint;
+  paused: boolean;
+  /** Every wallet the registry knows, with its record and its shares. */
+  investors: InvestorRow[];
+  /** Wallets that hold shares now. */
+  holderCount: number;
+  /** The block these figures were read at, and its time. All reads use this one block. */
+  blockNumber: bigint;
+  blockTime: bigint;
+}
+
+/** The fund's figures and the registry, all read at one block so that they agree with each other. */
+export function loadFund(block: BlockRef): Promise<FundSnapshot> {
+  return reading(() => readFund(block));
+}
+
+async function readFund(block: BlockRef): Promise<FundSnapshot> {
+  const d = requireDeployment();
+  const at = { blockNumber: block.number };
+
+  const desk = { address: d.subscriptionDesk, abi: subscriptionDeskAbi, ...at } as const;
+  const token = { address: d.fundShareToken, abi: fundShareTokenAbi, ...at } as const;
+  const registry = { address: d.identityRegistry, abi: identityRegistryAbi, ...at } as const;
+
+  const [nav, navUpdatedAt, maxNavChangeBps, sharesOutstanding, deskCash, paused, walletCount] = await Promise.all([
+    publicClient.readContract({ ...desk, functionName: 'nav' }),
+    publicClient.readContract({ ...desk, functionName: 'navUpdatedAt' }),
+    publicClient.readContract({ ...desk, functionName: 'maxNavChangeBps' }),
+    publicClient.readContract({ ...token, functionName: 'totalSupply' }),
+    publicClient.readContract({ address: d.testUSD, abi: testUSDAbi, ...at, functionName: 'balanceOf', args: [d.subscriptionDesk] }),
+    publicClient.readContract({ ...token, functionName: 'paused' }),
+    publicClient.readContract({ ...registry, functionName: 'walletCount' }),
+  ]);
+
+  const wallets = await Promise.all(
+    Array.from({ length: Number(walletCount) }, (_, index) =>
+      publicClient.readContract({ ...registry, functionName: 'walletAt', args: [BigInt(index)] }),
+    ),
+  );
+  const investors = await Promise.all(
+    wallets.map(async (wallet): Promise<InvestorRow> => {
+      const [record, shares] = await Promise.all([
+        publicClient.readContract({ ...registry, functionName: 'getInvestor', args: [wallet] }),
+        publicClient.readContract({ ...token, functionName: 'balanceOf', args: [wallet] }),
+      ]);
+      return { wallet, approved: record.approved, frozen: record.frozen, jurisdiction: record.jurisdiction, expiresAt: record.expiresAt, shares };
+    }),
+  );
+
+  return {
+    nav,
+    navUpdatedAt,
+    maxNavChangeBps,
+    sharesOutstanding,
+    deskCash,
+    paused,
+    investors,
+    // Only a wallet in the registry can ever have received shares, so counting these is complete.
+    holderCount: investors.filter((row) => row.shares > 0n).length,
+    blockNumber: block.number,
+    blockTime: block.timestamp,
+  };
+}
+
+export interface RoleHolders {
+  role: RoleName;
+  contract: ContractKey;
+  holders: readonly Address[];
+}
+
+/** Who holds each role, read from the contracts' own lists. */
+export function loadRoleHolders(block: BlockRef): Promise<RoleHolders[]> {
+  return reading(() => readRoleHolders(block));
+}
+
+async function readRoleHolders(block: BlockRef): Promise<RoleHolders[]> {
+  const d = requireDeployment();
+  const where: [RoleName, ContractKey, Address][] = [
+    ['DEFAULT_ADMIN_ROLE', 'identityRegistry', d.identityRegistry],
+    ['DEFAULT_ADMIN_ROLE', 'complianceRules', d.complianceRules],
+    ['DEFAULT_ADMIN_ROLE', 'fundShareToken', d.fundShareToken],
+    ['DEFAULT_ADMIN_ROLE', 'subscriptionDesk', d.subscriptionDesk],
+    ['COMPLIANCE_ROLE', 'identityRegistry', d.identityRegistry],
+    ['AGENT_ROLE', 'fundShareToken', d.fundShareToken],
+    ['MINTER_ROLE', 'fundShareToken', d.fundShareToken],
+    ['FUND_ADMIN_ROLE', 'subscriptionDesk', d.subscriptionDesk],
+  ];
+  return Promise.all(
+    where.map(async ([role, contract, address]) => ({
+      role,
+      contract,
+      // Every role-bearing contract has the same getRoleMembers function.
+      holders: await publicClient.readContract({
+        address,
+        abi: identityRegistryAbi,
+        functionName: 'getRoleMembers',
+        args: [ROLE_IDS[role]],
+        blockNumber: block.number,
+      }),
+    })),
+  );
+}
+
+export interface AccountView {
+  account: Address;
+  /** The roles the account holds, checked with hasRole on the contract that defines each. */
+  isIssuer: boolean;
+  isComplianceOfficer: boolean;
+  isTransferAgent: boolean;
+  isFundAdmin: boolean;
+  /** Its registry record. */
+  approved: boolean;
+  frozen: boolean;
+  jurisdiction: Hex;
+  expiresAt: bigint;
+  /** Balances and the cash the desk may take from it. */
+  shares: bigint;
+  cash: bigint;
+  cashAllowance: bigint;
+}
+
+/** What the connected wallet is and holds. */
+export function loadAccount(account: Address, block: BlockRef): Promise<AccountView> {
+  return reading(() => readAccount(account, block));
+}
+
+async function readAccount(account: Address, block: BlockRef): Promise<AccountView> {
+  const d = requireDeployment();
+  const at = { blockNumber: block.number };
+  const hasRole = (address: Address, role: RoleName) =>
+    publicClient.readContract({ address, abi: identityRegistryAbi, functionName: 'hasRole', args: [ROLE_IDS[role], account], ...at });
+
+  const [isIssuer, isComplianceOfficer, isTransferAgent, isFundAdmin, record, shares, cash, cashAllowance] =
+    await Promise.all([
+      hasRole(d.fundShareToken, 'DEFAULT_ADMIN_ROLE'),
+      hasRole(d.identityRegistry, 'COMPLIANCE_ROLE'),
+      hasRole(d.fundShareToken, 'AGENT_ROLE'),
+      hasRole(d.subscriptionDesk, 'FUND_ADMIN_ROLE'),
+      publicClient.readContract({ address: d.identityRegistry, abi: identityRegistryAbi, functionName: 'getInvestor', args: [account], ...at }),
+      publicClient.readContract({ address: d.fundShareToken, abi: fundShareTokenAbi, functionName: 'balanceOf', args: [account], ...at }),
+      publicClient.readContract({ address: d.testUSD, abi: testUSDAbi, functionName: 'balanceOf', args: [account], ...at }),
+      publicClient.readContract({ address: d.testUSD, abi: testUSDAbi, functionName: 'allowance', args: [account, d.subscriptionDesk], ...at }),
+    ]);
+
+  return {
+    account,
+    isIssuer,
+    isComplianceOfficer,
+    isTransferAgent,
+    isFundAdmin,
+    approved: record.approved,
+    frozen: record.frozen,
+    jurisdiction: record.jurisdiction,
+    expiresAt: record.expiresAt,
+    shares,
+    cash,
+    cashAllowance,
+  };
+}
+
+/** Asks the compliance rules whether shares may move, as a call that changes nothing. */
+export async function canTransfer(from: Address, to: Address, amount: bigint): Promise<{ ok: boolean; code: number }> {
+  const [ok, code] = await publicClient.readContract({
+    address: requireDeployment().complianceRules,
+    abi: complianceRulesAbi,
+    functionName: 'canTransfer',
+    args: [from, to, amount],
+  });
+  return { ok, code };
+}
+
+/** Asks the compliance rules whether a wallet passes every recipient check. */
+export async function canReceive(to: Address): Promise<{ ok: boolean; code: number }> {
+  const [ok, code] = await publicClient.readContract({
+    address: requireDeployment().complianceRules,
+    abi: complianceRulesAbi,
+    functionName: 'canReceive',
+    args: [to],
+  });
+  return { ok, code };
+}
+
+export const previewSubscribe = (cash: bigint) =>
+  publicClient.readContract({
+    address: requireDeployment().subscriptionDesk,
+    abi: subscriptionDeskAbi,
+    functionName: 'previewSubscribe',
+    args: [cash],
+  });
+
+export const previewRedeem = (shares: bigint) =>
+  publicClient.readContract({
+    address: requireDeployment().subscriptionDesk,
+    abi: subscriptionDeskAbi,
+    functionName: 'previewRedeem',
+    args: [shares],
+  });
+
+export const sharesOf = (wallet: Address) =>
+  publicClient.readContract({
+    address: requireDeployment().fundShareToken,
+    abi: fundShareTokenAbi,
+    functionName: 'balanceOf',
+    args: [wallet],
+  });
