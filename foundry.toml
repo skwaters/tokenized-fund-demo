@@ -27,3 +27,9 @@ fail_on_revert = true
 
 [fmt]
 line_length = 120
+
+# Lets the scripts be run with "--rpc-url sepolia" or "--rpc-url anvil".
+# SEPOLIA_RPC_URL is read from .env, which forge loads automatically.
+[rpc_endpoints]
+sepolia = "${SEPOLIA_RPC_URL}"
+anvil = "http://127.0.0.1:8545"
