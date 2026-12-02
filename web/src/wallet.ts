@@ -51,7 +51,17 @@ export async function initWallet(): Promise<void> {
   if (!provider) return;
   state = { ...state, available: true };
 
-  provider.on('accountsChanged', (accounts) => update({ account: firstAccount(accounts) }));
+  // A wallet can connect, disconnect or change account from its own window, without the button
+  // on this page. The chain is read again each time, because it is not known until an account
+  // is connected.
+  provider.on('accountsChanged', (accounts) => {
+    const account = firstAccount(accounts);
+    if (!account) return update({ account: null, walletChainId: null });
+    readChainId(provider).then(
+      (walletChainId) => update({ account, walletChainId }),
+      () => update({ account, walletChainId: null }),
+    );
+  });
   provider.on('chainChanged', (id) => update({ walletChainId: Number(id) }));
 
   try {

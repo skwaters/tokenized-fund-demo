@@ -230,3 +230,16 @@ export const sharesOf = (wallet: Address) =>
     functionName: 'balanceOf',
     args: [wallet],
   });
+
+/** Whether the issuer has paused the share token. */
+export const tokenPaused = () =>
+  publicClient.readContract({ address: requireDeployment().fundShareToken, abi: fundShareTokenAbi, functionName: 'paused' });
+
+/** A wallet's record in the registry, as of now. */
+export const investorOf = (wallet: Address) =>
+  publicClient.readContract({
+    address: requireDeployment().identityRegistry,
+    abi: identityRegistryAbi,
+    functionName: 'getInvestor',
+    args: [wallet],
+  });

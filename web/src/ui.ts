@@ -94,9 +94,23 @@ export function section(title: string, ...children: Child[]): HTMLElement {
   return h('section', {}, h('h2', {}, title), ...children);
 }
 
-/** A labelled form field with an optional hint underneath. */
+let fieldCount = 0;
+
+/**
+ * A labelled form field with an optional hint underneath.
+ * The label names the control and nothing else, and the hint is attached as its description, so
+ * a screen reader announces "Wallet", not the label run together with the hint.
+ * @param input The control, or an element that wraps it.
+ */
 export function field(label: string, input: HTMLElement, hint?: Child): HTMLElement {
-  return h('label', { class: 'field' }, h('span', { class: 'field-label' }, label), input, hint ? h('span', { class: 'hint' }, hint) : null);
+  const control = input.matches('input, select, textarea') ? input : input.querySelector<HTMLElement>('input, select, textarea');
+  const id = `field-${fieldCount++}`;
+  const hintNode = hint ? h('span', { class: 'hint', id: `${id}-hint` }, hint) : null;
+  if (control) {
+    control.id = id;
+    if (hintNode) control.setAttribute('aria-describedby', hintNode.id);
+  }
+  return h('div', { class: 'field' }, h('label', { class: 'field-label', for: control ? id : undefined }, label), input, hintNode);
 }
 
 export function textInput(attributes: Attributes = {}): HTMLInputElement {

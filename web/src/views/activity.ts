@@ -18,7 +18,7 @@ function download(filename: string, text: string): void {
   URL.revokeObjectURL(url);
 }
 
-export const activity: View = async () => {
+export const activity: View = async (ctx) => {
   const progress = h('p', { class: 'hint' }, 'Reading the event history…');
   const body = h('div', {}, progress);
   const page = h(
@@ -38,7 +38,7 @@ export const activity: View = async () => {
   // endpoint an old deployment takes several requests to read.
   void (async () => {
     try {
-      const log = await loadActivity((done, total) => {
+      const log = await loadActivity(ctx.block.number, (done, total) => {
         if (total > 1) progress.textContent = `Reading the event history… ${done} of ${total} parts`;
       });
       draw(body, log.rows, log.fromBlock, log.throughBlock);
@@ -62,16 +62,19 @@ function draw(body: HTMLElement, all: readonly ActivityRow[], fromBlock: bigint,
   const summary = h('p', { class: 'hint' });
   const tableHolder = h('div');
 
-  const zeroCount = all.filter((row) => row.zeroValue).length;
   let shown: ActivityRow[] = [];
 
   const redraw = () => {
-    shown = all.filter(
-      (row) => (contractFilter.value === '' || row.contract === contractFilter.value) && (showZero.checked || !row.zeroValue),
-    );
+    const ofContract = all.filter((row) => contractFilter.value === '' || row.contract === contractFilter.value);
+    const zeroCount = ofContract.filter((row) => row.zeroValue).length;
+    shown = ofContract.filter((row) => showZero.checked || !row.zeroValue);
     summary.textContent =
       `${shown.length} of ${all.length} events, from block ${fromBlock} to block ${throughBlock}.` +
-      (zeroCount > 0 && !showZero.checked ? ` ${zeroCount} transfers of zero are hidden.` : '');
+      (zeroCount > 0 && !showZero.checked
+        ? zeroCount === 1
+          ? ' 1 transfer of zero is hidden.'
+          : ` ${zeroCount} transfers of zero are hidden.`
+        : '');
     setContent(
       tableHolder,
       table(

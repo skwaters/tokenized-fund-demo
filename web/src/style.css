@@ -22,6 +22,11 @@
   box-sizing: border-box;
 }
 
+/* The hidden attribute must win over the display set on a class, for example .field. */
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   color: var(--ink);
@@ -362,8 +367,20 @@ button:disabled {
   opacity: 0.55;
 }
 
-input.wide {
-  width: min(100%, 46ch);
+/* Every control in a form is as wide as its form, apart from the two-letter country code. */
+.field input[type='text'],
+.field input[type='date'],
+.field select {
+  width: 100%;
+}
+
+.field > span:not(.hint) {
+  display: block;
+}
+
+.field input.narrow {
+  width: 9ch;
+  text-transform: uppercase;
 }
 
 .toolbar {
@@ -388,6 +405,7 @@ input.wide {
 }
 
 form.action {
+  max-width: 600px;
   display: flex;
   flex-direction: column;
   gap: 10px;

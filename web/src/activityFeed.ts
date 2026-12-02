@@ -3,8 +3,9 @@
 import { decodeEventLog, hexToBigInt, hexToNumber, numberToHex, type Abi, type Hex } from 'viem';
 import { complianceRulesAbi, fundShareTokenAbi, identityRegistryAbi, subscriptionDeskAbi, testUSDAbi } from './abi';
 import { buildActivityRows, type ActivityRow, type ContractKey, type DecodedEvent } from './activity';
-import { publicClient } from './chain';
-import { chainId, requireDeployment } from './config';
+import { blockRanges, resumeFrom, settledBlock } from './blockRanges';
+import { publicClient, reading } from './chain';
+import { ANVIL_CHAIN_ID, chainId, requireDeployment } from './config';
 
 /** A log as the RPC endpoint returns it. Kept in this form so that it can be stored as JSON. */
 interface RawLog {
@@ -39,18 +40,25 @@ function storageKey(): string {
   return `activity:v1:${chainId}:${requireDeployment().identityRegistry.toLowerCase()}`;
 }
 
+// A local chain starts again from block zero each time it is restarted, with the contracts at the
+// same addresses, so a store kept from an earlier run would show events that no longer exist.
+// Reading a local chain in full is instant, so nothing is stored for one.
+const storeEnabled = chainId !== ANVIL_CHAIN_ID;
+
 function readStore(): Stored | null {
+  if (!storeEnabled) return null;
   try {
     const text = localStorage.getItem(storageKey());
     if (!text) return null;
     const stored = JSON.parse(text) as Stored;
-    return typeof stored.through === 'string' && Array.isArray(stored.logs) ? stored : null;
+    return typeof stored.through === 'string' && /^\d+$/.test(stored.through) && Array.isArray(stored.logs) ? stored : null;
   } catch {
     return null;
   }
 }
 
 function writeStore(stored: Stored): void {
+  if (!storeEnabled) return;
   try {
     localStorage.setItem(storageKey(), JSON.stringify(stored));
   } catch {
@@ -75,11 +83,7 @@ async function fetchLogs(fromBlock: bigint, toBlock: bigint): Promise<RawLog[]> 
 
 /** Fetches a range in pieces, a few at a time, reporting how far it has got. */
 async function fetchRange(fromBlock: bigint, toBlock: bigint, onProgress: (done: number, total: number) => void): Promise<RawLog[]> {
-  const ranges: [bigint, bigint][] = [];
-  for (let start = fromBlock; start <= toBlock; start += BLOCKS_PER_REQUEST) {
-    const end = start + BLOCKS_PER_REQUEST - 1n;
-    ranges.push([start, end < toBlock ? end : toBlock]);
-  }
+  const ranges = blockRanges(fromBlock, toBlock, BLOCKS_PER_REQUEST);
 
   const results: RawLog[][] = new Array(ranges.length);
   let next = 0;
@@ -88,7 +92,8 @@ async function fetchRange(fromBlock: bigint, toBlock: bigint, onProgress: (done:
     while (next < ranges.length) {
       const index = next++;
       const [start, end] = ranges[index]!;
-      results[index] = await fetchLogs(start, end);
+      // Tried again if the node that answered had not reached the last block yet.
+      results[index] = await reading(() => fetchLogs(start, end));
       onProgress(++done, ranges.length);
     }
   };
@@ -121,9 +126,9 @@ function decode(logs: readonly RawLog[]): DecodedEvent[] {
 
   const events: DecodedEvent[] = [];
   for (const log of logs) {
-    const known = contracts[log.address.toLowerCase()];
-    if (!known || log.removed) continue;
     try {
+      const known = contracts[log.address.toLowerCase()];
+      if (!known || log.removed) continue;
       const { eventName, args } = decodeEventLog({ abi: known[1], data: log.data, topics: log.topics });
       events.push({
         contract: known[0],
@@ -135,7 +140,8 @@ function decode(logs: readonly RawLog[]): DecodedEvent[] {
         timestamp: log.blockTimestamp ? hexToNumber(log.blockTimestamp) : null,
       });
     } catch {
-      // An event that is not in the contract's interface. Nothing the deployed contracts emit.
+      // An event that is not in the contract's interface, which the deployed contracts never
+      // emit, or a damaged entry in the browser's store. Either way it is left out.
     }
   }
   return events;
@@ -152,21 +158,18 @@ export interface Activity {
  * The whole activity log, newest first.
  * Blocks read on an earlier visit are kept in the browser's storage, so only new blocks are
  * fetched. That matters as the deployment ages: a public endpoint serves the log a slice at a time.
+ * @param latest The block to read up to: the one the rest of the page was read at.
  */
-export async function loadActivity(onProgress: (done: number, total: number) => void = () => {}): Promise<Activity> {
+export async function loadActivity(latest: bigint, onProgress: (done: number, total: number) => void = () => {}): Promise<Activity> {
   const d = requireDeployment();
   const deploymentBlock = BigInt(d.deploymentBlock);
-  const latest = await publicClient.getBlockNumber();
-  const settled = latest > UNSETTLED_BLOCKS ? latest - UNSETTLED_BLOCKS : 0n;
+  const settled = settledBlock(latest, UNSETTLED_BLOCKS);
 
   const stored = readStore();
-  const storedThrough = stored ? BigInt(stored.through) : deploymentBlock - 1n;
-  // A store that is ahead of the chain belongs to a chain that has since been restarted.
-  const usable = stored !== null && storedThrough <= latest;
-  const kept = usable ? stored.logs : [];
-  const from = usable ? storedThrough + 1n : deploymentBlock;
+  const { useStored, from } = resumeFrom(deploymentBlock, latest, stored ? BigInt(stored.through) : null);
+  const kept = useStored && stored ? stored.logs : [];
 
-  const fresh = from <= latest ? await fetchRange(from, latest, onProgress) : [];
+  const fresh = await fetchRange(from, latest, onProgress);
   await addTimestamps(fresh);
 
   if (settled >= from) {

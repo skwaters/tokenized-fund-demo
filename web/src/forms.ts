@@ -56,6 +56,10 @@ export function actionForm(options: ActionFormOptions): HTMLElement {
     'form',
     {
       class: 'action',
+      // A message about what was typed before says nothing about what is typed now.
+      // It is kept while a transaction is on its way, when the button is disabled.
+      onInput: () => button.disabled || setContent(status),
+      onChange: () => button.disabled || setContent(status),
       onSubmit: async (event: Event) => {
         event.preventDefault();
         button.disabled = true;
@@ -98,5 +102,5 @@ export function needsRole(who: string, ctx: ViewContext): HTMLElement {
   if (!ctx.canSign) {
     return notice('warn', 'The connected wallet is on another network. Switch it to continue.');
   }
-  return notice('info', `The connected wallet is not ${who} wallet, so the actions are not shown.`);
+  return notice('info', `The connected wallet is not ${who} wallet, so its actions are not shown.`);
 }

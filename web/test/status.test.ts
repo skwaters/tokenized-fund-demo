@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { standingNote, standingOf } from '../src/status';
+import { isInvestor, standingNote, standingOf } from '../src/status';
 
 const NOW = 1_780_000_000n;
 
@@ -32,5 +32,21 @@ describe('standingNote', () => {
   it('covers the approved and the never-approved cases', () => {
     expect(standingNote({ approved: true, frozen: false, expiresAt: NOW + 1n }, NOW)).toContain('subscribe');
     expect(standingNote({ approved: false, frozen: false, expiresAt: 0n }, NOW)).toBe('Cannot hold shares.');
+  });
+});
+
+describe('isInvestor', () => {
+  it('is true for a wallet the registry has approved, with or without shares', () => {
+    expect(isInvestor({ approved: true, shares: 0n })).toBe(true);
+    expect(isInvestor({ approved: true, shares: 5n })).toBe(true);
+  });
+
+  it('stays true for a wallet whose approval was revoked while it still holds shares to redeem', () => {
+    expect(isInvestor({ approved: false, shares: 1n })).toBe(true);
+  });
+
+  it('is false for a wallet that is not approved and holds nothing, and when no wallet is connected', () => {
+    expect(isInvestor({ approved: false, shares: 0n })).toBe(false);
+    expect(isInvestor(null)).toBe(false);
   });
 });

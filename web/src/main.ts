@@ -8,7 +8,11 @@ import { explainError } from './errors';
 import { shortAddress } from './format';
 import { h, notice, setContent, transactionNode, type Child } from './ui';
 import { activity } from './views/activity';
+import { desk } from './views/desk';
+import { operations } from './views/operations';
 import { overview } from './views/overview';
+import { registry } from './views/registry';
+import { transfer } from './views/transfer';
 import { connectWallet, getWallet, initWallet, onWalletChange, switchWalletChain, walletReady } from './wallet';
 
 interface Screen {
@@ -21,6 +25,10 @@ interface Screen {
 
 const screens: Screen[] = [
   { path: '/', title: 'Fund overview', audience: 'Anyone', view: overview },
+  { path: '/registry', title: 'Investor registry', audience: 'Compliance officer', view: registry },
+  { path: '/desk', title: 'Subscribe and redeem', audience: 'Investor', view: desk },
+  { path: '/transfer', title: 'Transfer', audience: 'Investor', view: transfer },
+  { path: '/operations', title: 'Fund operations', audience: 'Fund administrator, transfer agent', view: operations },
   { path: '/activity', title: 'Activity log', audience: 'Anyone', view: activity },
 ];
 
