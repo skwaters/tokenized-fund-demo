@@ -8,8 +8,8 @@ import {FundShareToken} from "../src/FundShareToken.sol";
 import {TestUSD} from "../src/TestUSD.sol";
 import {SubscriptionDesk} from "../src/SubscriptionDesk.sol";
 
-/// @notice Shared base for the Deploy and Walkthrough scripts: the testnet guard, the wallets
-///         and the deployment file.
+/// @notice Shared base for the Deploy, Walkthrough and Check scripts: the testnet guard, the
+///         wallets and the deployment file.
 abstract contract DemoScript is Script {
     uint256 internal constant SEPOLIA_CHAIN_ID = 11_155_111;
     uint256 internal constant ANVIL_CHAIN_ID = 31_337;
@@ -79,6 +79,25 @@ abstract contract DemoScript is Script {
         keys.assetManager = _key("ASSET_MANAGER_KEY", 5);
         keys.assetManagerNew = _key("ASSET_MANAGER_NEW_KEY", 6);
         keys.unapproved = _key("UNAPPROVED_KEY", 7);
+    }
+
+    /// @dev Hands every key to forge. Each script calls this before any check that can revert.
+    ///      This matters for recovery. When a broadcast stops partway (a wallet out of gas
+    ///      money, a dropped connection), "forge script ... --resume" sends the transactions
+    ///      that were left. To sign them, forge runs the script once more only to learn the
+    ///      keys. By then the chain has moved on, so that run is stopped by the first guard it
+    ///      meets, and forge prints a warning saying so. That is expected and harmless, as long
+    ///      as the keys were handed over first. If they were not, resume fails with
+    ///      "No associated wallet" and the run cannot be finished.
+    function _rememberKeys(Keys memory keys) internal {
+        vm.rememberKey(keys.deployer);
+        vm.rememberKey(keys.compliance);
+        vm.rememberKey(keys.agent);
+        vm.rememberKey(keys.fundAdmin);
+        vm.rememberKey(keys.bank);
+        vm.rememberKey(keys.assetManager);
+        vm.rememberKey(keys.assetManagerNew);
+        vm.rememberKey(keys.unapproved);
     }
 
     function _key(string memory envName, uint32 anvilIndex) private view returns (uint256) {

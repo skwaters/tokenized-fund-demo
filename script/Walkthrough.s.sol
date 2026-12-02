@@ -12,6 +12,12 @@ import {DemoScript} from "./DemoScript.sol";
 ///      Sepolia: forge script script/Walkthrough.s.sol --rpc-url $SEPOLIA_RPC_URL --broadcast --slow
 ///      --slow sends one transaction at a time, which matters because each step depends on the
 ///      one before and the steps are signed by different wallets.
+///
+///      If a broadcast stops partway, do not start it again: it will refuse, because the
+///      deployment is no longer fresh. Fix the cause (usually a wallet that needs more gas
+///      money) and run the same command with --resume added. That sends only the transactions
+///      that were left. forge warns that re-running the script failed with DeploymentNotFresh.
+///      That is expected: see _rememberKeys in DemoScript.sol.
 contract Walkthrough is DemoScript {
     /// @notice ETH each role and investor wallet is topped up to in step 0, enough for its
     ///         handful of transactions. Override with WALLET_FUNDING_WEI.
@@ -37,6 +43,8 @@ contract Walkthrough is DemoScript {
     function execute(Deployment memory d) public onlyTestnet {
         Keys memory keys = _loadKeys();
         Wallets memory w = _walletsOf(keys);
+        // Before any guard, so that an interrupted broadcast can be finished with --resume.
+        _rememberKeys(keys);
 
         // The story assumes nothing has happened yet: no investors and no shares.
         if (d.registry.walletCount() != 0 || d.token.totalSupply() != 0) revert DeploymentNotFresh();

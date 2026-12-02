@@ -14,10 +14,20 @@ import {SubscriptionDesk} from "../src/SubscriptionDesk.sol";
 ///         deployments/<chainid>.json.
 /// @dev Local:   forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
 ///      Sepolia: forge script script/Deploy.s.sol --rpc-url $SEPOLIA_RPC_URL --broadcast --verify
+///
+///      forge runs the whole script first and sends the transactions afterwards, so the
+///      deployment file is written before anything is on chain. If the broadcast then stops
+///      partway, the file names contracts that do not exist yet. Do not start again: run the
+///      same command with --resume added, which sends only the transactions that were left and
+///      ends at the addresses already recorded. Then run Check.s.sol, which confirms that every
+///      recorded address holds the right contract.
 contract Deploy is DemoScript {
     error DeploymentFileExists(string path);
 
     function run() external onlyTestnet returns (Deployment memory d) {
+        // Before any guard, so that an interrupted broadcast can be finished with --resume.
+        _rememberKeys(_loadKeys());
+
         // Safe to run twice. On Sepolia a second run would replace deployments/11155111.json and
         // leave the dashboard and the walkthrough pointing at new contracts, with the first set
         // orphaned on chain. Refuse unless that is asked for with ALLOW_REDEPLOY=true. A local

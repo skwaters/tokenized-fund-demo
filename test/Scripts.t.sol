@@ -95,6 +95,29 @@ contract ScriptsTest is Test {
         }
     }
 
+    /// @dev Every wallet in the demo has had its key handed to forge with vm.rememberKey.
+    function _assertAllKeysRegistered(DemoScript.Wallets memory expected) internal view {
+        address[] memory registered = vm.getWallets();
+        address[8] memory all = [
+            expected.issuer,
+            expected.complianceOfficer,
+            expected.transferAgent,
+            expected.fundAdmin,
+            expected.exampleBank,
+            expected.exampleAssetManager,
+            expected.exampleAssetManagerNewWallet,
+            expected.unapprovedWallet
+        ];
+        assertEq(registered.length, all.length, "number of keys registered");
+        for (uint256 i = 0; i < all.length; i++) {
+            bool found;
+            for (uint256 j = 0; j < registered.length; j++) {
+                if (registered[j] == all[i]) found = true;
+            }
+            assertTrue(found, "a wallet's key was not registered");
+        }
+    }
+
     // ------------------------------------------------------------------
     // Deploy
     // ------------------------------------------------------------------
@@ -171,9 +194,14 @@ contract ScriptsTest is Test {
         DeployAtTempPath deployAt = new DeployAtTempPath("redeploy-guard");
         _useSepoliaWithThrowawayKeys();
         vm.writeFile(deployAt.path(), "{}");
+        assertEq(vm.getWallets().length, 0, "no keys registered yet");
 
         vm.expectRevert(abi.encodeWithSelector(Deploy.DeploymentFileExists.selector, deployAt.path()));
         deployAt.run();
+
+        // The guard stopped the run, but only after the keys were handed to forge. A deploy that
+        // was interrupted partway can therefore still be finished with --resume.
+        _assertAllKeysRegistered(deployAt.wallets());
 
         // Asking for it explicitly lets it through.
         vm.setEnv("ALLOW_REDEPLOY", "true");
@@ -303,6 +331,24 @@ contract ScriptsTest is Test {
 
         vm.expectRevert(Walkthrough.DeploymentNotFresh.selector);
         walkthrough.execute(d);
+    }
+
+    /// @dev forge script --resume runs the script once more only to learn its signing keys. By
+    ///      then the deployment is no longer fresh, so the guard stops that run. The keys must
+    ///      already be registered at that point or the interrupted run can never be finished.
+    ///      (Found by rehearsing a failure partway through the walkthrough.)
+    function test_walkthrough_registersItsKeysBeforeTheFreshnessGuard() public {
+        DemoScript.Deployment memory d = deployScript.deploy();
+        // Make the deployment stale the way an interrupted run would: one approval has landed.
+        vm.prank(w.complianceOfficer);
+        d.registry.approveInvestor(w.exampleBank, "US", uint64(block.timestamp + 365 days));
+        // Deploying registered the deployer's key. The other seven are not known to forge yet.
+        assertEq(vm.getWallets().length, 1, "only the deployer's key so far");
+
+        vm.expectRevert(Walkthrough.DeploymentNotFresh.selector);
+        walkthrough.execute(d);
+
+        _assertAllKeysRegistered(w);
     }
 
     // ------------------------------------------------------------------
