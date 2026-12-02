@@ -1,0 +1,19 @@
+{
+  "chainId": 11155111,
+  "complianceRules": "0x5Cdfe86C5fD08Da3ab9d5BC82290f99b326D0c40",
+  "deploymentBlock": 12258827,
+  "fundShareToken": "0xF98aaE40fEac7f46724C9d7074Fc3c5978ba6f12",
+  "identityRegistry": "0xeBAeDC0Db6aD1dceEAD7a63Eb64A2cA7437763eB",
+  "subscriptionDesk": "0xfC49Be54166aE4F956c079a6A2E76A47bC51794b",
+  "testUSD": "0x1405CcB3124AC79d40D769cb4bAA8b02699eDb53",
+  "wallets": {
+    "complianceOfficer": "0x103a2E3D911bb621a8015BEdd9c5c47Ee77F6C79",
+    "exampleAssetManager": "0x0Bf3035697424cbBA923bc2A16d876AF980dbBD9",
+    "exampleAssetManagerNewWallet": "0x048D6A85154eF99451A380Da542a58C5A4458Dfc",
+    "exampleBank": "0xF6f5247E6C6Ac3865765D2CBf166a6DCF3C2326C",
+    "fundAdmin": "0x54Bc3A9043CdF52A4A0eE14448dbba06AF1814d9",
+    "issuer": "0xacf5936D396E54d41ba26EB9BF93032d496a6171",
+    "transferAgent": "0xeDEc21d815d7C3A61108D00200926279094a0B4E",
+    "unapprovedWallet": "0xf679646cbc22Dd549EB63C81aaE6985C8c1E6bF8"
+  }
+}
