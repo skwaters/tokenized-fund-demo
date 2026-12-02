@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Read-only dashboard for the Sample Treasury Fund testnet demo. Fictional fund.",
+  "description": "Dashboard for the Sample Treasury Fund testnet demo. Fictional fund.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

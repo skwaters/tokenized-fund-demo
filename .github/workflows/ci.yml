@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+
+# The jobs only read the repository. Nothing here deploys or holds a secret.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The Foundry release the project is developed with. "forge fmt --check" depends on the
+  # formatter's version, so it is pinned.
+  FOUNDRY_VERSION: v1.10.1
+  FOUNDRY_PROFILE: default
+
+jobs:
+  contracts:
+    name: Contracts (format, build, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+
+      - name: Check formatting
+        run: forge fmt --check
+
+      - name: Build
+        run: forge build --sizes
+
+      # Unit, fuzz and invariant tests. They run on a local chain inside forge and need no
+      # network and no keys.
+      - name: Test
+        run: forge test -vv
+
+  slither:
+    name: Slither static analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install Slither
+        run: pip install slither-analyzer==0.11.6
+
+      # Fails on any finding that is not recorded in slither.db.json. That file lists the findings
+      # that were reviewed and accepted; the README says what they are and why. Paths outside
+      # src/ are left out by slither.config.json.
+      - name: Run Slither
+        run: slither .
+
+  web:
+    name: Dashboard (type-check, unit tests, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # The contracts are built first so that the test comparing the dashboard's copy of the
+      # contract interfaces (web/src/abi.ts) with the build output runs instead of being skipped.
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: ${{ env.FOUNDRY_VERSION }}
+
+      - name: Build the contracts
+        run: forge build
+        working-directory: .
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build

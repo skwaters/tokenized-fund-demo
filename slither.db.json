@@ -1,0 +1,44 @@
+[
+  {
+    "check": "unused-return",
+    "impact": "Medium",
+    "confidence": "Medium",
+    "description": "IdentityRegistry.approveInvestor(address,bytes2,uint64) (src/IdentityRegistry.sol#70-84) ignores return value by _wallets.add(wallet) (src/IdentityRegistry.sol#81)\n",
+    "id": "82b60a22bcc33523f2cc500f10bc86020805788521edce3e4a0ee66584c514d8"
+  },
+  {
+    "check": "unused-return",
+    "impact": "Medium",
+    "confidence": "Medium",
+    "description": "IdentityRegistry.freeze(address) (src/IdentityRegistry.sol#128-137) ignores return value by _wallets.add(wallet) (src/IdentityRegistry.sol#134)\n",
+    "id": "f89cc34bb06f3ec4ad8ad67429353d716b295ca46fa6c4481d9039a6593798ee"
+  },
+  {
+    "check": "timestamp",
+    "impact": "Low",
+    "confidence": "Medium",
+    "description": "ComplianceRules._senderCode(address) (src/ComplianceRules.sol#114-123) uses timestamp for comparisons\n\tDangerous comparisons:\n\t- block.timestamp >= sender.expiresAt (src/ComplianceRules.sol#120)\n",
+    "id": "f6def18abd6ac1ae3378b98aeea28ebe389d16bb23ff5e3749ce80adcc28da83"
+  },
+  {
+    "check": "timestamp",
+    "impact": "Low",
+    "confidence": "Medium",
+    "description": "ComplianceRules._recipientCode(address) (src/ComplianceRules.sol#127-136) uses timestamp for comparisons\n\tDangerous comparisons:\n\t- block.timestamp >= recipient.expiresAt (src/ComplianceRules.sol#132)\n",
+    "id": "5f34e4ecd3066567e80faf8f3d6c5a7d15d5c854284fe3200603f45593b31d1d"
+  },
+  {
+    "check": "timestamp",
+    "impact": "Low",
+    "confidence": "Medium",
+    "description": "IdentityRegistry.approveInvestor(address,bytes2,uint64) (src/IdentityRegistry.sol#70-84) uses timestamp for comparisons\n\tDangerous comparisons:\n\t- expiresAt <= block.timestamp (src/IdentityRegistry.sol#75)\n",
+    "id": "771dfbba9dd856aca99c65eeccb7a12879704bf5ffadbf2f56d8b09be485fdb2"
+  },
+  {
+    "check": "timestamp",
+    "impact": "Low",
+    "confidence": "Medium",
+    "description": "IdentityRegistry.setExpiry(address,uint64) (src/IdentityRegistry.sol#112-123) uses timestamp for comparisons\n\tDangerous comparisons:\n\t- expiresAt <= block.timestamp (src/IdentityRegistry.sol#115)\n",
+    "id": "578f1451256af95d9be90f68516c1dd35855580852bc882886003bedf901543f"
+  }
+]
