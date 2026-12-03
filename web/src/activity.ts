@@ -40,6 +40,8 @@ export interface ActivityRow {
   timestamp: number | null;
   transactionHash: string;
   contract: ContractKey;
+  /** The event's name in the contract, for example "InvestorApproved". */
+  eventName: string;
   /** What happened, for example "Investor approved". */
   action: string;
   /** The role that acted, for example "Compliance officer". */
@@ -285,6 +287,7 @@ export function buildActivityRows(events: readonly DecodedEvent[], desk: string)
       timestamp: event.timestamp,
       transactionHash: event.transactionHash,
       contract: event.contract,
+      eventName: event.eventName,
       action,
       role,
       addresses: unique(described.addresses),
@@ -297,6 +300,40 @@ export function buildActivityRows(events: readonly DecodedEvent[], desk: string)
     a.blockNumber === b.blockNumber ? b.logIndex - a.logIndex : a.blockNumber < b.blockNumber ? 1 : -1,
   );
   return rows;
+}
+
+/**
+ * How well a line says what its transaction was for. Zero means it never belongs in a summary.
+ *
+ * Test USD comes from a faucet that anyone can use and an allowance moves nothing, so neither is
+ * the fund's doing. A movement of shares is the point of a plain transfer, and a side effect of
+ * a subscription, a redemption or a forced transfer, which have events of their own. A role
+ * granted while a contract is being deployed matters less than what the deployment set up.
+ */
+function summaryWeight(row: ActivityRow): number {
+  if (row.zeroValue || row.contract === 'testUSD' || row.eventName === 'Approval') return 0;
+  if (row.eventName === 'Transfer') return 1;
+  if (row.eventName.startsWith('Role')) return 2;
+  return 3;
+}
+
+/**
+ * The log cut down to one line for each transaction, newest first: the line that says what the
+ * transaction was for. A redemption, for example, cancels shares, pays out cash and emits the
+ * desk's own event, and only the last of those is kept.
+ * @param rows The activity log, newest first.
+ * @param limit The most lines to return.
+ */
+export function summariseActivity(rows: readonly ActivityRow[], limit: number): ActivityRow[] {
+  // A Map keeps its keys in the order they were first added, which here is the log's order.
+  const best = new Map<string, ActivityRow>();
+  for (const row of rows) {
+    const weight = summaryWeight(row);
+    if (weight === 0) continue;
+    const kept = best.get(row.transactionHash);
+    if (!kept || weight > summaryWeight(kept)) best.set(row.transactionHash, row);
+  }
+  return [...best.values()].slice(0, limit);
 }
 
 /** Drops repeats, for example when the issuer grants a role to itself at deployment. */

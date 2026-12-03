@@ -4,6 +4,7 @@ import {
   activityCsvRows,
   buildActivityRows,
   describeEvent,
+  summariseActivity,
   type ContractKey,
   type DecodedEvent,
 } from '../src/activity';
@@ -245,6 +246,72 @@ describe('buildActivityRows', () => {
       DESK,
     );
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe('summariseActivity', () => {
+  const amount = 250_000n * SHARE;
+  const summary = (events: DecodedEvent[], limit = 5) =>
+    summariseActivity(buildActivityRows(events, DESK), limit).map((row) => row.action);
+
+  it('shows a redemption as one line, not as the three events it emits', () => {
+    const tx = { transactionHash: '0xr1', blockNumber: 20n };
+    const actions = summary([
+      event('fundShareToken', 'Transfer', { from: BANK, to: ZERO, value: amount }, { ...tx, logIndex: 0 }),
+      event('testUSD', 'Transfer', { from: DESK, to: BANK, value: 250_100_000_000n }, { ...tx, logIndex: 1 }),
+      event('subscriptionDesk', 'Redeemed', { investor: BANK, shares: amount, cash: 250_100_000_000n, nav: 1_000_400n }, { ...tx, logIndex: 2 }),
+    ]);
+    expect(actions).toEqual(['Redemption']);
+  });
+
+  it('shows a subscription as one line whichever order its events come in', () => {
+    const tx = { transactionHash: '0xs1', blockNumber: 20n };
+    const actions = summary([
+      event('subscriptionDesk', 'Subscribed', { investor: BANK, cash: 1_000_000n, shares: SHARE, nav: 1_000_000n }, { ...tx, logIndex: 0 }),
+      event('testUSD', 'Transfer', { from: BANK, to: DESK, value: 1_000_000n }, { ...tx, logIndex: 1 }),
+      event('fundShareToken', 'Transfer', { from: ZERO, to: BANK, value: SHARE }, { ...tx, logIndex: 2 }),
+    ]);
+    expect(actions).toEqual(['Subscription']);
+  });
+
+  it('shows a forced transfer under its own name and a plain transfer as a transfer', () => {
+    const actions = summary([
+      event('fundShareToken', 'Transfer', { from: MANAGER, to: NEW_WALLET, value: amount }, { transactionHash: '0xf0', blockNumber: 30n, logIndex: 0 }),
+      event('fundShareToken', 'ForcedTransfer', { agent: AGENT, from: MANAGER, to: NEW_WALLET, amount }, { transactionHash: '0xf0', blockNumber: 30n, logIndex: 1 }),
+      event('fundShareToken', 'Transfer', { from: BANK, to: MANAGER, value: amount }, { transactionHash: '0xt0', blockNumber: 25n, logIndex: 0 }),
+    ]);
+    expect(actions).toEqual(['Forced transfer', 'Shares transferred']);
+  });
+
+  it('leaves out the faucet, allowances and transfers of zero, which are not the fund’s doing', () => {
+    const actions = summary([
+      event('testUSD', 'Transfer', { from: ZERO, to: BANK, value: 1_000_000n }, { transactionHash: '0xa', blockNumber: 1n }),
+      event('testUSD', 'Approval', { owner: BANK, spender: DESK, value: 1_000_000n }, { transactionHash: '0xb', blockNumber: 2n }),
+      event('fundShareToken', 'Approval', { owner: BANK, spender: MANAGER, value: SHARE }, { transactionHash: '0xc', blockNumber: 3n }),
+      event('fundShareToken', 'Transfer', { from: BANK, to: MANAGER, value: 0n }, { transactionHash: '0xd', blockNumber: 4n }),
+      event('identityRegistry', 'WalletFrozen', { wallet: MANAGER }, { transactionHash: '0xe', blockNumber: 5n }),
+    ]);
+    expect(actions).toEqual(['Wallet frozen']);
+  });
+
+  it('prefers what a deployment set up to the role it granted on the way', () => {
+    const tx = { transactionHash: '0xd1', blockNumber: 1n };
+    const launched = event('subscriptionDesk', 'NavUpdated', { oldNav: 0n, newNav: 1_000_000n }, { ...tx, logIndex: 0 });
+    const granted = event(
+      'subscriptionDesk',
+      'RoleGranted',
+      { role: ROLE_IDS.DEFAULT_ADMIN_ROLE, account: ISSUER, sender: ISSUER },
+      { ...tx, logIndex: 1 },
+    );
+    expect(summary([launched, granted])).toEqual(['Fund launched']);
+  });
+
+  it('lists the newest transactions first and stops at the limit', () => {
+    const events = [1n, 2n, 3n, 4n].map((block) =>
+      event('subscriptionDesk', 'NavUpdated', { oldNav: 1_000_000n + block, newNav: 1_000_001n + block }, { transactionHash: `0x${block}`, blockNumber: block }),
+    );
+    const rows = summariseActivity(buildActivityRows(events, DESK), 3);
+    expect(rows.map((row) => row.blockNumber)).toEqual([4n, 3n, 2n]);
   });
 });
 

@@ -60,6 +60,42 @@ export function ratioBps(part: bigint, whole: bigint): bigint | null {
   return whole === 0n ? null : (part * 10_000n) / whole;
 }
 
+export interface Part {
+  label: string;
+  amount: bigint;
+}
+
+export interface PartShare {
+  label: string;
+  /** The part's share of the whole, in basis points, rounded down. */
+  bps: bigint;
+  /** True for the one entry that stands for every part beyond the largest few. */
+  rest: boolean;
+}
+
+/**
+ * The parts of a whole as shares of it, largest first. Parts of zero are left out.
+ * After the largest `keep`, the remaining parts are added together into one entry, because a bar
+ * can only show a few pieces that a reader can tell apart.
+ * @param restLabel Names that entry, given how many parts it stands for.
+ */
+export function largestParts(parts: readonly Part[], keep: number, restLabel: (count: number) => string): PartShare[] {
+  const present = parts.filter((part) => part.amount > 0n);
+  const whole = present.reduce((sum, part) => sum + part.amount, 0n);
+  if (whole === 0n) return [];
+
+  const sorted = [...present].sort((a, b) => (a.amount === b.amount ? 0 : a.amount < b.amount ? 1 : -1));
+  const share = (amount: bigint) => (amount * 10_000n) / whole;
+
+  const shares: PartShare[] = sorted.slice(0, keep).map((part) => ({ label: part.label, bps: share(part.amount), rest: false }));
+  const others = sorted.slice(keep);
+  if (others.length > 0) {
+    const amount = others.reduce((sum, part) => sum + part.amount, 0n);
+    shares.push({ label: restLabel(others.length), bps: share(amount), rest: true });
+  }
+  return shares;
+}
+
 /**
  * Reads an amount typed by a person, for example "1,000,000.50", into base units.
  * Returns null for anything that is not a plain non-negative decimal number, or that has more

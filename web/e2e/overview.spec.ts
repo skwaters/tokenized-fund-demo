@@ -21,7 +21,7 @@ test('the overview shows a newly launched fund, read-only', async ({ page }) => 
   await expect(metric('Net asset value per share')).toHaveText('1.000000 tUSD');
   await expect(metric('Shares outstanding')).toHaveText('0.00');
   await expect(metric('Cash held by the desk')).toHaveText('0.00 tUSD');
-  await expect(metric('Holders')).toHaveText('0');
+  await expect(metric('Holders')).toHaveText('0 of 0 wallets');
 
   // All five contracts and all five roles are listed.
   const tables = page.locator('#view table');

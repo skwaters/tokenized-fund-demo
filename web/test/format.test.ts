@@ -12,6 +12,7 @@ import {
   formatTimestamp,
   jurisdictionToBytes,
   jurisdictionToText,
+  largestParts,
   parseAmount,
   ratioBps,
   sharesToCash,
@@ -191,5 +192,53 @@ describe('ratioBps', () => {
   it('has no answer when there is no whole', () => {
     expect(ratioBps(0n, 0n)).toBeNull();
     expect(ratioBps(5n, 0n)).toBeNull();
+  });
+});
+
+describe('largestParts', () => {
+  const others = (count: number) => `${count} others`;
+
+  it('gives each part its share of the whole, largest first', () => {
+    const parts = [
+      { label: 'small', amount: 100n },
+      { label: 'large', amount: 600n },
+      { label: 'middle', amount: 300n },
+    ];
+    expect(largestParts(parts, 5, others)).toEqual([
+      { label: 'large', bps: 6000n, rest: false },
+      { label: 'middle', bps: 3000n, rest: false },
+      { label: 'small', bps: 1000n, rest: false },
+    ]);
+  });
+
+  it('leaves out parts of zero, such as a registered wallet with no shares', () => {
+    const parts = [
+      { label: 'bank', amount: 250_000n * 10n ** 18n },
+      { label: 'frozen wallet', amount: 0n },
+      { label: 'new wallet', amount: 250_000n * 10n ** 18n },
+    ];
+    expect(largestParts(parts, 5, others)).toEqual([
+      { label: 'bank', bps: 5000n, rest: false },
+      { label: 'new wallet', bps: 5000n, rest: false },
+    ]);
+  });
+
+  it('adds everything after the largest few together as one entry', () => {
+    const parts = [50n, 20n, 15n, 10n, 5n].map((amount, index) => ({ label: `wallet ${index}`, amount }));
+    expect(largestParts(parts, 2, others)).toEqual([
+      { label: 'wallet 0', bps: 5000n, rest: false },
+      { label: 'wallet 1', bps: 2000n, rest: false },
+      { label: '3 others', bps: 3000n, rest: true },
+    ]);
+  });
+
+  it('rounds each share down', () => {
+    const parts = [1n, 1n, 1n].map((amount, index) => ({ label: `wallet ${index}`, amount }));
+    expect(largestParts(parts, 5, others).map((part) => part.bps)).toEqual([3333n, 3333n, 3333n]);
+  });
+
+  it('is empty when there is nothing to divide', () => {
+    expect(largestParts([], 5, others)).toEqual([]);
+    expect(largestParts([{ label: 'bank', amount: 0n }], 5, others)).toEqual([]);
   });
 });

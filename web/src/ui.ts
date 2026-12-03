@@ -2,7 +2,7 @@
 // read from the chain or typed by a person can inject markup.
 
 import { addressUrl, transactionUrl } from './config';
-import { shortAddress } from './format';
+import { formatBps, shortAddress, type PartShare } from './format';
 import { labelOf } from './labels';
 
 export type Child = Node | string | number | null | undefined | false;
@@ -137,6 +137,21 @@ export function meter(bps: bigint, description: string, short = false): HTMLElem
     'span',
     { class: short ? 'meter short' : 'meter', role: 'img', 'aria-label': description, title: description },
     h('span', { style: `width: ${percent}%` }),
+  );
+}
+
+/**
+ * A bar cut into the parts of a whole, for example how the shares are split among holders.
+ * Like a meter it never stands alone: the words beside it make the point, each piece names itself
+ * when pointed at, and a screen reader is given the description.
+ */
+export function splitBar(parts: readonly PartShare[], description: string): HTMLElement {
+  return h(
+    'span',
+    { class: 'split', role: 'img', 'aria-label': description },
+    ...parts.map((part) =>
+      h('span', { class: part.rest ? 'rest' : undefined, style: `flex-grow: ${part.bps}`, title: `${part.label}: ${formatBps(part.bps)}` }),
+    ),
   );
 }
 
