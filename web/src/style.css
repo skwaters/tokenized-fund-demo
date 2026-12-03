@@ -1472,6 +1472,107 @@ form.action .hint {
   }
 }
 
+/* ---------- A NAV against the range the desk accepts ---------- */
+
+.nav-scale {
+  margin-top: 8px;
+  padding: 10px 14px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+}
+
+/* The NAV being tried, written above its mark. The shift keeps the words inside the bar at either end. */
+.nav-tried-row {
+  position: relative;
+  height: 20px;
+}
+
+.nav-tried-label {
+  position: absolute;
+  top: 0;
+  font-size: 12.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.nav-track {
+  position: relative;
+  height: 10px;
+  margin: 7px 0 8px;
+  border-radius: 999px;
+  background: var(--meter-track);
+}
+
+/* The accepted range: the middle third. */
+.nav-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 33.333%;
+  width: 33.334%;
+  background: var(--ok-soft);
+  box-shadow: inset 0 0 0 1px var(--ok-line);
+}
+
+.nav-now {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--ink-2);
+}
+
+/* Round when the desk accepts the NAV, a diamond when it refuses, so the two differ in shape too. */
+.nav-tried {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border: 2px solid var(--surface);
+  box-sizing: border-box;
+}
+
+.nav-tried.accepted {
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.nav-tried.refused {
+  border-radius: 2px;
+  background: var(--error-mark);
+  transform: rotate(45deg);
+}
+
+/* Lowest, current and highest: the first ends where the range starts, the last starts where it ends. */
+.nav-ends {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  color: var(--ink-3);
+  font-size: 12px;
+  text-align: center;
+}
+
+.nav-ends > :first-child {
+  padding-right: 6px;
+  text-align: right;
+}
+
+.nav-ends > :last-child {
+  padding-left: 6px;
+  text-align: left;
+}
+
+.nav-end-figure {
+  display: block;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- A transfer checked rule by rule ---------- */
 
 /* Measured by the rule further down, which stacks the two sides where they do not fit side by side. */

@@ -3,10 +3,11 @@
 
 import type { Address } from 'viem';
 import { fundShareTokenAbi, subscriptionDeskAbi, testUSDAbi } from '../abi';
-import { navChangePercent, navLimits, navWithinLimit } from '../checks';
+import { navChangePercent, navLimits, navScale, navWithinLimit } from '../checks';
 import { requireDeployment } from '../config';
 import type { View, ViewContext } from '../context';
-import { canReceive, investorOf, loadFund, sharesOf, tokenPaused, type FundSnapshot } from '../data';
+import { canReceive, investorOf, loadFund, sharesOf, tokenPaused, tryNav, type FundSnapshot } from '../data';
+import { explainRevert } from '../errors';
 import {
   CASH_DECIMALS,
   NAV_DECIMALS,
@@ -22,7 +23,7 @@ import {
 import { actionForm, addressInput, debounce, needsRole, readAddress } from '../forms';
 import { reasonText } from '../reasons';
 import { standingOf } from '../status';
-import { facts, field, h, notice, section, setContent, textInput, type Child } from '../ui';
+import { asOf, facts, field, h, notice, section, setContent, textInput, type Child } from '../ui';
 
 // TestUSD.MAX_MINT_PER_CALL: 10,000,000 tUSD.
 const FAUCET_LIMIT = 10_000_000n * 10n ** BigInt(CASH_DECIMALS);
@@ -47,6 +48,121 @@ function live(inputs: readonly HTMLInputElement[], describe: () => Promise<Child
   }
   void refresh();
   return box;
+}
+
+/**
+ * A bar with the range the desk accepts in its middle third, the current NAV at the centre and a
+ * mark where the NAV being tried falls. The sentence above it gives the answer. This shows how far
+ * from the range the NAV is.
+ */
+function navBar(fund: FundSnapshot, tried: bigint, accepted: boolean): HTMLElement {
+  const limits = navLimits(fund.nav, fund.maxNavChangeBps);
+  const scale = navScale(fund.nav, tried, fund.maxNavChangeBps);
+  const where =
+    scale.beyond === 'above'
+      ? 'above the range, past the end of this bar'
+      : scale.beyond === 'below'
+        ? 'below the range, past the end of this bar'
+        : accepted
+          ? 'inside the range'
+          : tried > fund.nav
+            ? 'above the range'
+            : 'below the range';
+  const end = (text: string, label: string) => h('span', {}, h('span', { class: 'nav-end-figure' }, text), ' ', label);
+
+  return h(
+    'div',
+    {
+      class: 'nav-scale',
+      role: 'img',
+      'aria-label': `The desk accepts ${formatNav(limits.lowest)} to ${formatNav(limits.highest)}. ${formatNav(tried)} is ${where}.`,
+    },
+    h(
+      'div',
+      { class: 'nav-tried-row' },
+      h(
+        'span',
+        { class: 'nav-tried-label', style: `left: ${scale.tried}%; transform: translateX(-${scale.tried}%)` },
+        scale.beyond === 'below' ? '‹ ' : null,
+        formatNav(tried),
+        scale.beyond ? ', off this bar' : null,
+        scale.beyond === 'above' ? ' ›' : null,
+      ),
+    ),
+    h(
+      'div',
+      { class: 'nav-track' },
+      h('span', { class: 'nav-band' }),
+      h('span', { class: 'nav-now' }),
+      h('span', { class: accepted ? 'nav-tried accepted' : 'nav-tried refused', style: `left: ${scale.tried}%` }),
+    ),
+    h('div', { class: 'nav-ends' }, end(formatNav(limits.lowest), 'lowest'), end(formatNav(fund.nav), 'current'), end(formatNav(limits.highest), 'highest')),
+  );
+}
+
+/** Open to anyone: ask the desk whether it would accept a NAV. */
+function navTest(fund: FundSnapshot): HTMLElement {
+  const limits = navLimits(fund.nav, fund.maxNavChangeBps);
+  const limit = `${formatBps(fund.maxNavChangeBps)} per post`;
+  // Worked out from the current NAV, so that they stay examples of the same things after it moves.
+  const examples: [bigint, string][] = [
+    [fund.nav * 10n, 'a slipped decimal point'],
+    [fund.nav + 50n, 'a small rise'],
+    [limits.highest + 1n, 'just past the limit'],
+  ];
+  // The box opens on the mistake the limit is there to catch, so a visitor sees it caught.
+  const input = textInput({ value: formatNav(examples[0]![0]), inputmode: 'decimal' });
+
+  const result = live([input], async () => {
+    if (input.value.trim() === '') return [];
+    const nav = parseAmount(input.value, NAV_DECIMALS);
+    if (nav === null) return [notice('warn', 'Enter a NAV in tUSD per share, with at most 6 decimal places, for example 1.000450.')];
+
+    const answer = await tryNav(nav);
+    // The sentence and the bar use the figures this screen loaded. If the desk's answer is not the
+    // one those figures give, the NAV has moved since, and the contract's answer is left to stand alone.
+    const agrees = nav > 0n && navWithinLimit(fund.nav, nav, fund.maxNavChangeBps) === answer.accepted;
+    const change = `${formatNav(fund.nav)} to ${formatNav(nav)} is a change of ${navChangePercent(fund.nav, nav)}`;
+    // A refusal names the nearer end of the range, because one step past it still reads as "1.00%".
+    const bound = nav > fund.nav ? `highest it accepts now is ${formatNav(limits.highest)}` : `lowest it accepts now is ${formatNav(limits.lowest)}`;
+    const headline = answer.accepted
+      ? notice('ok', agrees ? `The desk would accept this NAV. ${change}, within the limit of ${limit}.` : 'The desk would accept this NAV.')
+      : notice(
+          'error',
+          agrees && answer.error === 'NavChangeTooLarge'
+            ? `The desk refuses this NAV. ${change}. The ${bound}, ${formatBps(fund.maxNavChangeBps)} from the current NAV. (Contract error NavChangeTooLarge.)`
+            : `The desk refuses this NAV. ${explainRevert(answer.error, answer.args)} (Contract error ${answer.error}.)`,
+        );
+    return [headline, agrees ? navBar(fund, nav, answer.accepted) : null];
+  });
+
+  const buttons = examples.map(([nav, what]) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'small',
+        onClick: () => {
+          input.value = formatNav(nav);
+          input.dispatchEvent(new Event('input'));
+        },
+      },
+      `${formatNav(nav)} (${what})`,
+    ),
+  );
+
+  return h(
+    'form',
+    { class: 'action', 'aria-label': 'Test a NAV', onSubmit: (event: Event) => event.preventDefault() },
+    h(
+      'div',
+      { class: 'field', role: 'group', 'aria-labelledby': 'nav-examples' },
+      h('span', { class: 'field-label', id: 'nav-examples' }, 'Examples'),
+      h('div', { class: 'examples' }, ...buttons),
+    ),
+    field('NAV to test (tUSD per share)', input),
+    result,
+  );
 }
 
 function navForms(ctx: ViewContext, fund: FundSnapshot): HTMLElement {
@@ -217,6 +333,19 @@ export const operations: View = async (ctx) => {
   const fund = await loadFund(ctx.block);
   const limits = navLimits(fund.nav, fund.maxNavChangeBps);
   const account = ctx.account;
+  const admin = account?.isFundAdmin === true && ctx.canSign;
+  const navFacts: [string, Child][] = [
+    ['Current NAV', `${formatNav(fund.nav)} tUSD per share`],
+    ['Last posted', formatTimestamp(fund.navUpdatedAt)],
+    ['Change limit', `${formatBps(fund.maxNavChangeBps)} per post`],
+    ['Accepted now', `${formatNav(limits.lowest)} to ${formatNav(limits.highest)}`],
+  ];
+  const navNote = h(
+    'p',
+    { class: 'hint' },
+    'The limit guards against a mistyped NAV, for example 10.0004 for 1.0004. It is not a control over the fund ' +
+      'administrator, who can also change it. In production the limit would be set by another party and the NAV would come from the fund’s accounting system.',
+  );
 
   return h(
     'div',
@@ -228,28 +357,39 @@ export const operations: View = async (ctx) => {
       'Two operational roles, each held by its own wallet. The fund administrator prices the fund. ' +
         'The transfer agent recovers shares from a lost or frozen wallet. Neither can do the other’s job.',
     ),
-    section(
-      'Net asset value',
-      facts([
-        ['Current NAV', `${formatNav(fund.nav)} tUSD per share`],
-        ['Last posted', formatTimestamp(fund.navUpdatedAt)],
-        ['Change limit', `${formatBps(fund.maxNavChangeBps)} per post`],
-        ['Accepted now', `${formatNav(limits.lowest)} to ${formatNav(limits.highest)}`],
-      ]),
-      h(
-        'p',
-        { class: 'hint' },
-        'The limit guards against a mistyped NAV, for example 10.0004 for 1.0004. It is not a control over the fund ' +
-          'administrator, who can also change it. In production the limit would be set by another party and the NAV would come from the fund’s accounting system.',
-      ),
-      account?.isFundAdmin && ctx.canSign
-        ? navForms(ctx, fund)
-        : needsRole(
+    // The fund administrator posts a NAV with the forms. Everyone else can put one to the desk as a question.
+    admin ? section('Net asset value', facts(navFacts), navNote, navForms(ctx, fund)) : null,
+    admin
+      ? null
+      : h(
+          'div',
+          { class: 'columns top' },
+          section(
+            'Test a NAV',
+            h(
+              'p',
+              { class: 'hint' },
+              'Asks the subscription desk whether it would accept a NAV. It is a trial call made as the fund administrator: ' +
+                'nothing is signed or sent, and the answer is the contract’s own. It opens on one of the examples. Try another, or type any NAV.',
+            ),
+            navTest(fund),
+          ),
+          section(
+            'Net asset value',
+            h('div', { class: 'fact-card' }, facts(navFacts, { spread: true }), asOf(fund.blockNumber, fund.blockTime)),
+            navNote,
+          ),
+        ),
+    admin
+      ? null
+      : section(
+          'Fund administrator actions',
+          needsRole(
             'the fund administrator’s',
             ctx,
             'forms to post a new NAV, which the desk refuses outside the accepted range, and to add simulated earnings to the desk',
           ),
-    ),
+        ),
     section(
       'Forced transfer',
       h(

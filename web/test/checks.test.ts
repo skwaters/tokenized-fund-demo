@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { assessTransfer, navChangePercent, navLimits, navWithinLimit, subscribeSteps, transferChecks, type PartyRecord } from '../src/checks';
+import {
+  assessTransfer,
+  navChangePercent,
+  navLimits,
+  navScale,
+  navWithinLimit,
+  subscribeSteps,
+  transferChecks,
+  type PartyRecord,
+} from '../src/checks';
 import { REASONS } from '../src/reasons';
 
 const SHARE = 10n ** 18n;
@@ -253,5 +262,45 @@ describe('transferChecks', () => {
         expect(transferChecks(sender, recipient, NOW).code).toBe(contractCode(sender, recipient));
       }
     }
+  });
+});
+
+describe('navScale', () => {
+  const NAV = 1_000_400n;
+  const LIMIT = 100n; // 1%, so the most the NAV can move is 10,004 units
+
+  it('puts the accepted range in the middle third and the current NAV at the centre', () => {
+    const scale = navScale(NAV, NAV, LIMIT);
+    expect(scale.bandStart).toBeCloseTo(33.33, 2);
+    expect(scale.bandEnd).toBeCloseTo(66.67, 2);
+    expect(scale).toMatchObject({ current: 50, tried: 50, beyond: null });
+  });
+
+  it('puts the limits at the edges of the range', () => {
+    const { lowest, highest } = navLimits(NAV, LIMIT);
+    expect(navScale(NAV, highest, LIMIT).tried).toBeCloseTo(66.66, 1);
+    expect(navScale(NAV, lowest, LIMIT).tried).toBeCloseTo(33.34, 1);
+  });
+
+  it('shows a day’s move as barely off the centre', () => {
+    const scale = navScale(NAV, NAV + 50n, LIMIT);
+    expect(scale.tried).toBeGreaterThan(50);
+    expect(scale.tried).toBeLessThan(50.1);
+  });
+
+  it('keeps a NAV just outside the limit on the bar', () => {
+    expect(navScale(NAV, NAV + 20_000n, LIMIT)).toMatchObject({ beyond: null });
+    expect(navScale(NAV, NAV + 30_012n, LIMIT)).toMatchObject({ tried: 100, beyond: null });
+  });
+
+  it('holds a NAV far outside the limit at the nearer end and says so', () => {
+    expect(navScale(NAV, NAV * 10n, LIMIT)).toMatchObject({ tried: 100, beyond: 'above' });
+    expect(navScale(NAV, 1n, LIMIT)).toMatchObject({ tried: 0, beyond: 'below' });
+  });
+
+  it('copes with a limit of zero, where only the current NAV is accepted', () => {
+    expect(navScale(NAV, NAV, 0n)).toMatchObject({ tried: 50, beyond: null });
+    expect(navScale(NAV, NAV + 1n, 0n)).toMatchObject({ tried: 100, beyond: 'above' });
+    expect(navScale(NAV, NAV - 1n, 0n)).toMatchObject({ tried: 0, beyond: 'below' });
   });
 });

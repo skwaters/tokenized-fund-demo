@@ -42,6 +42,33 @@ export function navChangePercent(nav: bigint, newNav: bigint): string {
   return `${newNav > nav ? '+' : newNav < nav ? '-' : ''}${percent}%`;
 }
 
+export interface NavScale {
+  /** Where the accepted range starts and ends along the bar, as percentages of its width. */
+  bandStart: number;
+  bandEnd: number;
+  /** Where the current NAV sits: the middle. */
+  current: number;
+  /** Where the NAV being tried sits, held at the nearer end when it is beyond the bar. */
+  tried: number;
+  /** Set when the NAV being tried is too far from the current one to fit on the bar. */
+  beyond: 'below' | 'above' | null;
+}
+
+/**
+ * Places a NAV on a bar that shows the range the desk accepts. The bar is three times the limit
+ * wide on each side of the current NAV, so the accepted range is its middle third and a NAV just
+ * outside the limit can still be told from one far outside it.
+ */
+export function navScale(nav: bigint, tried: bigint, maxNavChangeBps: bigint): NavScale {
+  const scale = { bandStart: 100 / 3, bandEnd: 200 / 3, current: 50 };
+  const half = navLimits(nav, maxNavChangeBps).maxChange * 3n;
+  const offset = tried - nav;
+  if (offset > half) return { ...scale, tried: 100, beyond: 'above' };
+  if (offset < -half) return { ...scale, tried: 0, beyond: 'below' };
+  // Here the offset is within the bar, so half is not zero unless the two NAVs are equal.
+  return { ...scale, tried: half === 0n ? 50 : 50 + Number((offset * 5_000n) / half) / 100, beyond: null };
+}
+
 export interface TransferFacts {
   /** The answer from ComplianceRules.canTransfer. */
   ok: boolean;

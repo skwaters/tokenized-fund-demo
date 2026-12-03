@@ -1,6 +1,6 @@
 // Everything the screens read from the chain.
 
-import type { Address, Hex } from 'viem';
+import { BaseError, ContractFunctionRevertedError, type Address, type Hex } from 'viem';
 import { complianceRulesAbi, fundShareTokenAbi, identityRegistryAbi, subscriptionDeskAbi, testUSDAbi } from './abi';
 import { everBlocked, type ContractKey } from './activity';
 import { loadActivity } from './activityFeed';
@@ -339,6 +339,37 @@ export async function canReceive(to: Address): Promise<{ ok: boolean; code: numb
     args: [to],
   });
   return { ok, code };
+}
+
+/** The desk's answer to a NAV: accepted, or refused with the contract's own error. */
+export type NavTrial = { accepted: true } | { accepted: false; error: string; args: readonly unknown[] };
+
+/**
+ * Asks the subscription desk whether it would accept a NAV. The node runs setNav as a trial call
+ * from the fund administrator's address and reports how it would end. Nothing is signed or sent,
+ * so anyone can ask, and the answer is the contract's own and not a copy of its rule.
+ */
+export function tryNav(newNav: bigint): Promise<NavTrial> {
+  return reading(async (): Promise<NavTrial> => {
+    const d = requireDeployment();
+    try {
+      await publicClient.simulateContract({
+        address: d.subscriptionDesk,
+        abi: subscriptionDeskAbi,
+        functionName: 'setNav',
+        args: [newNav],
+        account: d.wallets.fundAdmin,
+      });
+      return { accepted: true };
+    } catch (error) {
+      const revert = error instanceof BaseError ? error.walk((cause) => cause instanceof ContractFunctionRevertedError) : null;
+      if (revert instanceof ContractFunctionRevertedError && revert.data) {
+        return { accepted: false, error: revert.data.errorName, args: revert.data.args ?? [] };
+      }
+      // Anything else is not an answer from the contract. It is tried again, then reported as unread.
+      throw error;
+    }
+  });
 }
 
 export const previewSubscribe = (cash: bigint) =>
