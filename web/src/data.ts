@@ -2,9 +2,11 @@
 
 import type { Address, Hex } from 'viem';
 import { complianceRulesAbi, fundShareTokenAbi, identityRegistryAbi, subscriptionDeskAbi, testUSDAbi } from './abi';
-import type { ContractKey } from './activity';
+import { everBlocked, type ContractKey } from './activity';
+import { loadActivity } from './activityFeed';
 import { publicClient, reading, type BlockRef } from './chain';
 import { requireDeployment } from './config';
+import { jurisdictionToBytes } from './format';
 import { ROLE_IDS, type RoleName } from './roles';
 
 export interface InvestorRow {
@@ -13,8 +15,24 @@ export interface InvestorRow {
   frozen: boolean;
   /** bytes2, for example 0x5553 for "US". */
   jurisdiction: Hex;
+  /** True when the issuer has blocked that jurisdiction, which stops the wallet receiving shares. */
+  jurisdictionBlocked: boolean;
   expiresAt: bigint;
   shares: bigint;
+}
+
+const NO_JURISDICTION = '0x0000';
+
+/** Whether the issuer has blocked a jurisdiction, as of a block. A wallet with none recorded is not blocked by this rule. */
+function isBlocked(jurisdiction: Hex, blockNumber: bigint): Promise<boolean> {
+  if (jurisdiction === NO_JURISDICTION) return Promise.resolve(false);
+  return publicClient.readContract({
+    address: requireDeployment().complianceRules,
+    abi: complianceRulesAbi,
+    functionName: 'isJurisdictionBlocked',
+    args: [jurisdiction],
+    blockNumber,
+  });
 }
 
 export interface FundSnapshot {
@@ -64,13 +82,29 @@ async function readFund(block: BlockRef): Promise<FundSnapshot> {
       publicClient.readContract({ ...registry, functionName: 'walletAt', args: [BigInt(index)] }),
     ),
   );
-  const investors = await Promise.all(
-    wallets.map(async (wallet): Promise<InvestorRow> => {
+  const records = await Promise.all(
+    wallets.map(async (wallet) => {
       const [record, shares] = await Promise.all([
         publicClient.readContract({ ...registry, functionName: 'getInvestor', args: [wallet] }),
         publicClient.readContract({ ...token, functionName: 'balanceOf', args: [wallet] }),
       ]);
-      return { wallet, approved: record.approved, frozen: record.frozen, jurisdiction: record.jurisdiction, expiresAt: record.expiresAt, shares };
+      return { wallet, record, shares };
+    }),
+  );
+
+  // The rules are asked once about each jurisdiction in the registry, not once for each wallet.
+  const jurisdictions = [...new Set(records.map(({ record }) => record.jurisdiction))];
+  const blocked = new Map(await Promise.all(jurisdictions.map(async (code) => [code, await isBlocked(code, block.number)] as const)));
+
+  const investors = records.map(
+    ({ wallet, record, shares }): InvestorRow => ({
+      wallet,
+      approved: record.approved,
+      frozen: record.frozen,
+      jurisdiction: record.jurisdiction,
+      jurisdictionBlocked: blocked.get(record.jurisdiction) ?? false,
+      expiresAt: record.expiresAt,
+      shares,
     }),
   );
 
@@ -87,6 +121,24 @@ async function readFund(block: BlockRef): Promise<FundSnapshot> {
     blockNumber: block.number,
     blockTime: block.timestamp,
   };
+}
+
+/**
+ * Every jurisdiction the issuer has blocked, as two-letter codes in alphabetical order.
+ *
+ * ComplianceRules answers whether one jurisdiction is blocked but keeps no list to read. Every
+ * block emits an event, so the candidates come from the event history, and the contract is then
+ * asked about each at this block, which also drops any that have since been unblocked.
+ */
+export async function loadBlockedJurisdictions(block: BlockRef): Promise<string[]> {
+  const log = await loadActivity(block.number);
+  const checked = await Promise.all(
+    everBlocked(log.rows).map(async (code) => {
+      const bytes = jurisdictionToBytes(code);
+      return bytes !== null && (await reading(() => isBlocked(bytes, block.number))) ? code : null;
+    }),
+  );
+  return checked.filter((code): code is string => code !== null).sort();
 }
 
 export interface RoleHolders {
@@ -139,6 +191,7 @@ export interface AccountView {
   approved: boolean;
   frozen: boolean;
   jurisdiction: Hex;
+  jurisdictionBlocked: boolean;
   expiresAt: bigint;
   /** Balances and the cash the desk may take from it. */
   shares: bigint;
@@ -178,6 +231,7 @@ async function readAccount(account: Address, block: BlockRef): Promise<AccountVi
     approved: record.approved,
     frozen: record.frozen,
     jurisdiction: record.jurisdiction,
+    jurisdictionBlocked: await isBlocked(record.jurisdiction, block.number),
     expiresAt: record.expiresAt,
     shares,
     cash,

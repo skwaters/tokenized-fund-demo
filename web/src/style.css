@@ -437,10 +437,23 @@ h2 + p.hint {
 /* A figure with its share of the whole beside it, as in the registry's holdings column. */
 .share {
   display: grid;
-  grid-template-columns: minmax(7.5em, auto) minmax(48px, 96px) 3.2em;
+  grid-template-columns: minmax(7.5em, auto) auto;
   align-items: center;
   gap: 10px;
   font-variant-numeric: tabular-nums;
+}
+
+.share-bar {
+  display: grid;
+  grid-template-columns: minmax(48px, 96px) 3.2em;
+  align-items: center;
+  gap: 10px;
+}
+
+/* A figure is never broken across two lines, however little room its column has. */
+.share-amount,
+.share-percent {
+  white-space: nowrap;
 }
 
 .share-amount {
@@ -454,6 +467,58 @@ h2 + p.hint {
 .share-percent {
   color: var(--ink-3);
   font-size: 13px;
+}
+
+/* ---------- A strip of figures ---------- */
+
+/* Which block the figures below were read at. Set to the right, above what it dates. */
+.asof {
+  margin: 0 0 8px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  text-align: right;
+}
+
+/*
+ * Several figures in one box, divided by hairlines. The hairlines are the box's own colour
+ * showing through one-pixel gaps, so they come out right however the figures wrap.
+ */
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  overflow: hidden;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--line);
+  box-shadow: var(--shadow-1);
+}
+
+.stat {
+  flex: 1 1 172px;
+  padding: 14px 18px 15px;
+  background: var(--surface);
+}
+
+.stat-value {
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.stat-label {
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.stat-note {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 12.5px;
 }
 
 /* ---------- How the parts fit together ---------- */
@@ -1269,6 +1334,11 @@ form.action .hint {
   .columns {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  /* Five figures as three and two, not four and a long one. */
+  .stat {
+    flex-basis: 30%;
+  }
 }
 
 /*
@@ -1409,12 +1479,23 @@ form.action .hint {
     justify-self: start;
   }
 
-  /* One wallet to a block here, so its figure starts at the left like the values above it. */
+  /*
+   * One wallet to a block here, so its figure starts at the left like the values above it. Where
+   * the figure and its bar do not fit side by side, the bar goes underneath.
+   */
   .share {
-    grid-template-columns: auto minmax(48px, 96px) auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
   }
 
+  .share-bar {
+    grid-template-columns: 96px auto;
+  }
+
+  /* The same room for every figure, so that every wallet's bar lands in the same place. */
   .share-amount {
+    min-width: 7.5em;
     text-align: left;
   }
 
@@ -1454,6 +1535,10 @@ form.action .hint {
   .metrics,
   .skeleton-row {
     grid-template-columns: 1fr;
+  }
+
+  .stat {
+    flex-basis: 45%;
   }
 
   /* A box in the diagram has room for one column: what the part does, then who controls it. */

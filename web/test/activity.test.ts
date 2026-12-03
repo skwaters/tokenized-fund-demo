@@ -4,6 +4,7 @@ import {
   activityCsvRows,
   buildActivityRows,
   describeEvent,
+  everBlocked,
   summariseActivity,
   type ContractKey,
   type DecodedEvent,
@@ -312,6 +313,26 @@ describe('summariseActivity', () => {
     );
     const rows = summariseActivity(buildActivityRows(events, DESK), 3);
     expect(rows.map((row) => row.blockNumber)).toEqual([4n, 3n, 2n]);
+  });
+});
+
+describe('everBlocked', () => {
+  it('lists each jurisdiction that has been blocked once, whether or not it was unblocked later', () => {
+    const rows = buildActivityRows(
+      [
+        event('complianceRules', 'JurisdictionBlocked', { jurisdiction: '0x4b50' }, { blockNumber: 1n }),
+        event('complianceRules', 'JurisdictionBlocked', { jurisdiction: '0x4952' }, { blockNumber: 2n }),
+        event('complianceRules', 'JurisdictionUnblocked', { jurisdiction: '0x4b50' }, { blockNumber: 3n }),
+        event('complianceRules', 'JurisdictionBlocked', { jurisdiction: '0x4b50' }, { blockNumber: 4n }),
+        event('identityRegistry', 'WalletFrozen', { wallet: BANK }, { blockNumber: 5n }),
+      ],
+      DESK,
+    );
+    expect(everBlocked(rows).sort()).toEqual(['IR', 'KP']);
+  });
+
+  it('is empty when the issuer has never blocked anything', () => {
+    expect(everBlocked(buildActivityRows([event('identityRegistry', 'WalletFrozen', { wallet: BANK })], DESK))).toEqual([]);
   });
 });
 

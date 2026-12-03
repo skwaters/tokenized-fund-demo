@@ -6,6 +6,8 @@ export interface InvestorRecord {
   frozen: boolean;
   /** Unix seconds. Zero when the wallet has never been approved. */
   expiresAt: bigint;
+  /** True when the issuer has blocked the jurisdiction the wallet is recorded under. */
+  jurisdictionBlocked?: boolean;
 }
 
 export type Standing = 'Approved' | 'Approval expired' | 'Approval revoked' | 'Never approved';
@@ -25,7 +27,11 @@ export function standingNote(record: InvestorRecord, now: bigint): string {
   if (record.frozen) return 'Frozen: cannot send, receive, subscribe or redeem.';
   switch (standingOf(record, now)) {
     case 'Approved':
-      return 'Can subscribe, transfer, receive and redeem.';
+      // ComplianceRules applies a jurisdiction block to recipients only, so that an investor whose
+      // jurisdiction is blocked after they bought can still pass their shares on or redeem them.
+      return record.jurisdictionBlocked
+        ? 'Jurisdiction blocked: can transfer out and redeem, but cannot subscribe or receive.'
+        : 'Can subscribe, transfer, receive and redeem.';
     case 'Approval expired':
     case 'Approval revoked':
       return 'Can redeem only.';
@@ -44,4 +50,59 @@ export function standingNote(record: InvestorRecord, now: bigint): string {
  */
 export function isInvestor(wallet: { approved: boolean; shares: bigint } | null): boolean {
   return wallet !== null && (wallet.approved || wallet.shares > 0n);
+}
+
+/** Whether a wallet passes every check ComplianceRules makes of a recipient of shares. */
+export function canReceiveShares(record: InvestorRecord, now: bigint): boolean {
+  return standingOf(record, now) === 'Approved' && !record.frozen && !record.jurisdictionBlocked;
+}
+
+const DAY = 86_400n;
+
+/** An approval this close to its expiry is pointed out, so that it can be renewed in time. */
+export const EXPIRY_WARNING_DAYS = 30n;
+
+export interface ExpiryNote {
+  /** For example "in 365 days" or "expired 3 days ago". */
+  text: string;
+  /** True when the approval is still good but lapses within the warning period. */
+  soon: boolean;
+}
+
+/**
+ * How far off an approval's expiry is, in whole days by the chain's clock.
+ * Null when no expiry has been set.
+ */
+export function expiryNote(expiresAt: bigint, now: bigint): ExpiryNote | null {
+  if (expiresAt === 0n) return null;
+  const days = (count: bigint) => (count === 1n ? '1 day' : `${count} days`);
+  if (now >= expiresAt) {
+    const ago = (now - expiresAt) / DAY;
+    return { text: ago === 0n ? 'expired today' : `expired ${days(ago)} ago`, soon: false };
+  }
+  const left = (expiresAt - now) / DAY;
+  return { text: left === 0n ? 'in less than a day' : `in ${days(left)}`, soon: expiresAt - now <= EXPIRY_WARNING_DAYS * DAY };
+}
+
+export interface RegistrySummary {
+  wallets: number;
+  /** Wallets that would pass as a recipient of shares now. */
+  canReceive: number;
+  frozen: number;
+  /** Approvals that are still good and lapse within the warning period. */
+  expiringSoon: number;
+  /** The nearest expiry among approvals that are still good. Null when there is none. */
+  nextExpiry: bigint | null;
+}
+
+/** The registry in five figures. */
+export function summariseRegistry(records: readonly InvestorRecord[], now: bigint): RegistrySummary {
+  const current = records.filter((record) => standingOf(record, now) === 'Approved');
+  return {
+    wallets: records.length,
+    canReceive: records.filter((record) => canReceiveShares(record, now)).length,
+    frozen: records.filter((record) => record.frozen).length,
+    expiringSoon: current.filter((record) => expiryNote(record.expiresAt, now)?.soon).length,
+    nextExpiry: current.reduce<bigint | null>((nearest, record) => (nearest === null || record.expiresAt < nearest ? record.expiresAt : nearest), null),
+  };
 }

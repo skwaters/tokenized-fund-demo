@@ -2,7 +2,7 @@
 // read from the chain or typed by a person can inject markup.
 
 import { addressUrl, transactionUrl } from './config';
-import { formatBps, shortAddress, type PartShare } from './format';
+import { formatBps, formatTimestamp, shortAddress, type PartShare } from './format';
 import { labelOf } from './labels';
 
 export type Child = Node | string | number | null | undefined | false;
@@ -125,6 +125,20 @@ export function metric(label: string, value: Child, note?: Child, options: Metri
 }
 
 /**
+ * One figure in a strip of figures: the figure, what it counts, and an optional line under it.
+ * The figure's element is returned too, for a figure that arrives after the strip is drawn.
+ */
+export function stat(value: Child, label: string, note?: Child): HTMLElement {
+  return h(
+    'div',
+    { class: 'stat' },
+    h('div', { class: 'stat-value' }, value),
+    h('div', { class: 'stat-label' }, label),
+    note ? h('div', { class: 'stat-note' }, note) : null,
+  );
+}
+
+/**
  * A bar showing one amount as a share of another. It never stands alone: the words or the
  * figure beside it say the same thing, and a screen reader is given the description.
  * @param bps The share in basis points. More than 10,000 fills the bar and no more.
@@ -204,6 +218,11 @@ export function textInput(attributes: Attributes = {}): HTMLInputElement {
 /** Two-column list of facts: a term and its value. */
 export function facts(pairs: readonly [string, Child][]): HTMLElement {
   return h('dl', { class: 'facts' }, ...pairs.flatMap(([term, value]) => [h('dt', {}, term), h('dd', {}, value)]));
+}
+
+/** Says which block a screen's figures were read at, the way a fund's fact sheet dates its figures. */
+export function asOf(blockNumber: bigint, blockTime: bigint): HTMLElement {
+  return h('p', { class: 'asof' }, `As of block ${blockNumber} · ${formatTimestamp(blockTime)}`);
 }
 
 /** Replaces everything inside an element. */

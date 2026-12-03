@@ -336,6 +336,15 @@ export function summariseActivity(rows: readonly ActivityRow[], limit: number): 
   return [...best.values()].slice(0, limit);
 }
 
+/**
+ * Every jurisdiction that has ever been blocked, as two-letter codes. Some may since have been
+ * unblocked: the contract is asked about each. The code is the whole of a block's details, as
+ * describeEvent writes them.
+ */
+export function everBlocked(rows: readonly ActivityRow[]): string[] {
+  return [...new Set(rows.filter((row) => row.eventName === 'JurisdictionBlocked').map((row) => row.details))];
+}
+
 /** Drops repeats, for example when the issuer grants a role to itself at deployment. */
 function unique(addresses: readonly string[]): string[] {
   const seen = new Set<string>();
