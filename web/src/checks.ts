@@ -3,7 +3,7 @@
 // None of these replaces a check in the contracts. They exist so that a person learns why an
 // action would be refused before paying for a transaction that fails.
 
-import { formatAmount, formatCash, formatSharesExact } from './format';
+import { formatAmount, formatCash, formatDate, formatSharesExact, jurisdictionToText } from './format';
 import { REASONS, reasonText } from './reasons';
 
 const BPS_DENOMINATOR = 10_000n;
@@ -77,6 +77,91 @@ export function assessTransfer(facts: TransferFacts): TransferVerdict {
   if (facts.amount > facts.balance) otherProblems.push(`The sender holds ${formatSharesExact(facts.balance)} shares, fewer than the amount.`);
 
   return { allowed: facts.ok && otherProblems.length === 0, rules, otherProblems };
+}
+
+export type CheckState = 'pass' | 'fail' | 'na';
+
+export interface CheckLine {
+  label: string;
+  /** "na" where the rules do not make the check, or have nothing to make it on. */
+  state: CheckState;
+  /** What the registry holds that decides it. */
+  detail: string;
+  /** The reason code the rules return when this is the first check to fail. Absent where they make no check. */
+  code?: number;
+}
+
+/** A wallet's record in the registry, with whether the issuer has blocked its jurisdiction. */
+export interface PartyRecord {
+  approved: boolean;
+  frozen: boolean;
+  /** Unix seconds. Zero when the wallet has never been approved. */
+  expiresAt: bigint;
+  /** ISO 3166 alpha-2 country code as bytes2 hex. */
+  jurisdiction: string;
+  jurisdictionBlocked: boolean;
+}
+
+export interface TransferChecks {
+  sender: CheckLine[];
+  recipient: CheckLine[];
+  /** The code the rules return: that of the first check to fail, the sender's before the recipient's, or 0. */
+  code: number;
+}
+
+function partyChecks(record: PartyRecord, now: bigint, side: 'sender' | 'recipient'): CheckLine[] {
+  // The reason codes of ReasonCodes.sol: odd for the sender, even for the recipient.
+  const codes = side === 'sender' ? { approved: 1, expired: 3, frozen: 5 } : { approved: 2, expired: 4, frozen: 6 };
+  const country = jurisdictionToText(record.jurisdiction);
+
+  // The rules read the expiry only of an approval that stands. A revoked approval keeps its date,
+  // but the date no longer decides anything.
+  const inDate: CheckLine = !record.approved
+    ? { label: 'Approval in date', state: 'na', detail: 'No approval in force', code: codes.expired }
+    : now >= record.expiresAt
+      ? { label: 'Approval in date', state: 'fail', detail: `Expired ${formatDate(record.expiresAt)}`, code: codes.expired }
+      : { label: 'Approval in date', state: 'pass', detail: `Until ${formatDate(record.expiresAt)}`, code: codes.expired };
+
+  // A block on a jurisdiction stops shares arriving there. It does not stop an investor already
+  // holding shares from passing them on, so the sender's jurisdiction is not looked at.
+  const jurisdiction: CheckLine =
+    side === 'sender'
+      ? { label: 'Jurisdiction not blocked', state: 'na', detail: 'Not checked for a sender' }
+      : record.jurisdictionBlocked
+        ? { label: 'Jurisdiction not blocked', state: 'fail', detail: `${country} is blocked by the issuer`, code: 7 }
+        : { label: 'Jurisdiction not blocked', state: 'pass', detail: country === '' ? 'None recorded' : country, code: 7 };
+
+  return [
+    {
+      label: 'Approved investor',
+      state: record.approved ? 'pass' : 'fail',
+      detail: record.approved ? 'In the identity registry' : record.expiresAt === 0n ? 'Never approved' : 'Approval revoked',
+      code: codes.approved,
+    },
+    inDate,
+    {
+      label: 'Not frozen',
+      state: record.frozen ? 'fail' : 'pass',
+      detail: record.frozen ? 'Frozen by the compliance officer' : 'No freeze on the wallet',
+      code: codes.frozen,
+    },
+    jurisdiction,
+  ];
+}
+
+/**
+ * Every check ComplianceRules makes of a transfer between two investors, each with its own
+ * answer, worked out from the two registry records the way the contract works it out.
+ *
+ * The contract stops at the first check that fails and returns that one's code. This lists them
+ * all, so that a wallet with two problems shows both, and gives the code the contract would
+ * return so that the two can be compared.
+ * @param now Unix seconds of the block the records were read at.
+ */
+export function transferChecks(sender: PartyRecord, recipient: PartyRecord, now: bigint): TransferChecks {
+  const lines = { sender: partyChecks(sender, now, 'sender'), recipient: partyChecks(recipient, now, 'recipient') };
+  const firstFailure = [...lines.sender, ...lines.recipient].find((line) => line.state === 'fail');
+  return { ...lines, code: firstFailure?.code ?? 0 };
 }
 
 export type StepState = 'done' | 'next' | 'waiting' | 'blocked';

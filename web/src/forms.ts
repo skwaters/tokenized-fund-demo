@@ -52,7 +52,10 @@ export function addressInput(placeholder = '0x…'): AddressInput {
 }
 
 export interface ActionFormOptions {
-  title: string;
+  /** The form's heading. Left out when the form sits under a section heading that names it. */
+  title?: string;
+  /** The form's name for a screen reader, when it has no heading of its own. */
+  label?: string;
   /** A sentence under the title saying what the action does. */
   description?: Child;
   fields: Child[];
@@ -79,6 +82,7 @@ export function actionForm(options: ActionFormOptions): HTMLElement {
     'form',
     {
       class: 'action',
+      'aria-label': options.title ? undefined : options.label,
       // A message about what was typed before says nothing about what is typed now.
       // It is kept while a transaction is on its way, when the button is disabled.
       onInput: () => button.disabled || setContent(status),
@@ -99,7 +103,7 @@ export function actionForm(options: ActionFormOptions): HTMLElement {
         }
       },
     },
-    h('h3', {}, options.title),
+    options.title ? h('h3', {}, options.title) : null,
     options.description ? h('p', { class: 'hint' }, options.description) : null,
     ...options.fields,
     h('div', { class: 'form-actions' }, button),

@@ -4,7 +4,8 @@ import type { Address, Hex } from 'viem';
 import { complianceRulesAbi, fundShareTokenAbi, identityRegistryAbi, subscriptionDeskAbi, testUSDAbi } from './abi';
 import { everBlocked, type ContractKey } from './activity';
 import { loadActivity } from './activityFeed';
-import { publicClient, reading, type BlockRef } from './chain';
+import { latestBlock, publicClient, reading, type BlockRef } from './chain';
+import type { PartyRecord } from './checks';
 import { requireDeployment } from './config';
 import { jurisdictionToBytes } from './format';
 import { ROLE_IDS, type RoleName } from './roles';
@@ -266,6 +267,67 @@ export async function canTransfer(from: Address, to: Address, amount: bigint): P
     args: [from, to, amount],
   });
   return { ok, code };
+}
+
+export interface TransferReading {
+  /** The answer from ComplianceRules.canTransfer. */
+  ok: boolean;
+  code: number;
+  /** FundShareToken.paused. */
+  paused: boolean;
+  /** The sender's shares, and the shares to move. */
+  balance: bigint;
+  amount: bigint;
+  /** The two registry records the rules read to reach their answer. */
+  sender: PartyRecord;
+  recipient: PartyRecord;
+  /** The time of the block all of this was read at. */
+  now: bigint;
+}
+
+/**
+ * Everything that decides whether shares could move between two wallets: the rules' own answer,
+ * the two records it rests on, the sender's balance and the pause. All of it is read at one block,
+ * so that the records shown are the ones the answer was reached from.
+ */
+export function loadTransfer(from: Address, to: Address, amount: bigint): Promise<TransferReading> {
+  return reading(async () => {
+    const d = requireDeployment();
+    const block = await latestBlock();
+    const at = { blockNumber: block.number };
+    const record = (wallet: Address) =>
+      publicClient.readContract({ address: d.identityRegistry, abi: identityRegistryAbi, functionName: 'getInvestor', args: [wallet], ...at });
+
+    const [[ok, code], balance, paused, sender, recipient] = await Promise.all([
+      publicClient.readContract({ address: d.complianceRules, abi: complianceRulesAbi, functionName: 'canTransfer', args: [from, to, amount], ...at }),
+      publicClient.readContract({ address: d.fundShareToken, abi: fundShareTokenAbi, functionName: 'balanceOf', args: [from], ...at }),
+      publicClient.readContract({ address: d.fundShareToken, abi: fundShareTokenAbi, functionName: 'paused', ...at }),
+      record(from),
+      record(to),
+    ]);
+    const [senderBlocked, recipientBlocked] = await Promise.all([
+      isBlocked(sender.jurisdiction, block.number),
+      isBlocked(recipient.jurisdiction, block.number),
+    ]);
+    const party = (investor: typeof sender, jurisdictionBlocked: boolean): PartyRecord => ({
+      approved: investor.approved,
+      frozen: investor.frozen,
+      expiresAt: investor.expiresAt,
+      jurisdiction: investor.jurisdiction,
+      jurisdictionBlocked,
+    });
+
+    return {
+      ok,
+      code,
+      paused,
+      balance,
+      amount,
+      sender: party(sender, senderBlocked),
+      recipient: party(recipient, recipientBlocked),
+      now: block.timestamp,
+    };
+  });
 }
 
 /** Asks the compliance rules whether a wallet passes every recipient check. */

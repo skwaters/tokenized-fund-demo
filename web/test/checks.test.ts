@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { assessTransfer, navChangePercent, navLimits, navWithinLimit, subscribeSteps } from '../src/checks';
+import { assessTransfer, navChangePercent, navLimits, navWithinLimit, subscribeSteps, transferChecks, type PartyRecord } from '../src/checks';
+import { REASONS } from '../src/reasons';
 
 const SHARE = 10n ** 18n;
 
@@ -141,5 +142,116 @@ describe('subscribeSteps', () => {
     // The faucet and the allowance are not the fund's to stop, and still work.
     expect(steps.slice(0, 2).map((step) => step.state)).toEqual(['done', 'done']);
     expect(states(0n, 0n, 'This wallet is frozen')).toEqual(['next', 'waiting', 'blocked']);
+  });
+});
+
+describe('transferChecks', () => {
+  const NOW = 1_800_000_000n;
+  const good: PartyRecord = { approved: true, frozen: false, expiresAt: NOW + 86_400n, jurisdiction: '0x5553', jurisdictionBlocked: false };
+  const never: PartyRecord = { approved: false, frozen: false, expiresAt: 0n, jurisdiction: '0x0000', jurisdictionBlocked: false };
+  const states = (lines: { state: string }[]) => lines.map((line) => line.state);
+
+  /** ComplianceRules._senderCode and _recipientCode, line for line, to hold the list above to the contract's order. */
+  function contractCode(sender: PartyRecord, recipient: PartyRecord): number {
+    if (!sender.approved) return 1;
+    if (NOW >= sender.expiresAt) return 3;
+    if (sender.frozen) return 5;
+    if (!recipient.approved) return 2;
+    if (NOW >= recipient.expiresAt) return 4;
+    if (recipient.frozen) return 6;
+    if (recipient.jurisdictionBlocked) return 7;
+    return 0;
+  }
+
+  it('passes every check between two approved investors, and does not check the sender’s jurisdiction', () => {
+    const checks = transferChecks(good, { ...good, jurisdiction: '0x4742' }, NOW);
+    expect(checks.code).toBe(0);
+    expect(states(checks.sender)).toEqual(['pass', 'pass', 'pass', 'na']);
+    expect(states(checks.recipient)).toEqual(['pass', 'pass', 'pass', 'pass']);
+    expect(checks.sender.map((line) => line.detail)).toEqual([
+      'In the identity registry',
+      'Until 2027-01-16',
+      'No freeze on the wallet',
+      'Not checked for a sender',
+    ]);
+    expect(checks.recipient[3]?.detail).toBe('GB');
+  });
+
+  it('refuses a wallet that was never approved, with no expiry to check', () => {
+    const checks = transferChecks(good, never, NOW);
+    expect(checks.code).toBe(2);
+    expect(checks.recipient.map((line) => [line.state, line.detail])).toEqual([
+      ['fail', 'Never approved'],
+      ['na', 'No approval in force'],
+      ['pass', 'No freeze on the wallet'],
+      ['pass', 'None recorded'],
+    ]);
+  });
+
+  it('tells a revoked approval from one that never was, and does not read the date it left behind', () => {
+    const revoked = { ...good, approved: false };
+    const checks = transferChecks(revoked, good, NOW);
+    expect(checks.code).toBe(1);
+    expect(checks.sender[0]?.detail).toBe('Approval revoked');
+    expect(checks.sender[1]?.state).toBe('na');
+  });
+
+  it('treats an approval as expired from its expiry second onwards', () => {
+    expect(transferChecks({ ...good, expiresAt: NOW }, good, NOW).code).toBe(3);
+    expect(transferChecks({ ...good, expiresAt: NOW + 1n }, good, NOW).code).toBe(0);
+    expect(transferChecks(good, { ...good, expiresAt: NOW }, NOW).recipient[1]).toEqual({
+      label: 'Approval in date',
+      state: 'fail',
+      detail: 'Expired 2027-01-15',
+      code: 4,
+    });
+  });
+
+  it('shows every failure but reports the first, the sender’s before the recipient’s', () => {
+    const checks = transferChecks({ ...good, frozen: true }, { ...good, frozen: true, jurisdiction: '0x4b50', jurisdictionBlocked: true }, NOW);
+    expect(checks.code).toBe(5);
+    expect(states(checks.sender)).toEqual(['pass', 'pass', 'fail', 'na']);
+    expect(states(checks.recipient)).toEqual(['pass', 'pass', 'fail', 'fail']);
+    expect(checks.recipient[3]?.detail).toBe('KP is blocked by the issuer');
+  });
+
+  it('ignores a block on the sender’s jurisdiction, so that an investor can still pass shares on', () => {
+    expect(transferChecks({ ...good, jurisdictionBlocked: true }, good, NOW).code).toBe(0);
+    expect(transferChecks(good, { ...good, jurisdictionBlocked: true }, NOW).code).toBe(7);
+  });
+
+  it('names each check’s code as the contract names it', () => {
+    const checks = transferChecks(good, good, NOW);
+    expect(checks.sender.map((line) => (line.code === undefined ? null : REASONS[line.code]?.name))).toEqual([
+      'SENDER_NOT_APPROVED',
+      'SENDER_APPROVAL_EXPIRED',
+      'SENDER_FROZEN',
+      null,
+    ]);
+    expect(checks.recipient.map((line) => (line.code === undefined ? null : REASONS[line.code]?.name))).toEqual([
+      'RECIPIENT_NOT_APPROVED',
+      'RECIPIENT_APPROVAL_EXPIRED',
+      'RECIPIENT_FROZEN',
+      'RECIPIENT_JURISDICTION_BLOCKED',
+    ]);
+  });
+
+  it('returns the code the contract would for every combination of the two records', () => {
+    const records: PartyRecord[] = [];
+    for (const approved of [true, false]) {
+      for (const frozen of [true, false]) {
+        for (const expiresAt of [0n, NOW - 1n, NOW, NOW + 1n]) {
+          for (const jurisdictionBlocked of [true, false]) {
+            records.push({ approved, frozen, expiresAt, jurisdiction: '0x4742', jurisdictionBlocked });
+          }
+        }
+      }
+    }
+    expect(records).toHaveLength(32);
+    for (const sender of records) {
+      for (const recipient of records) {
+        expect(transferChecks(sender, recipient, NOW).code).toBe(contractCode(sender, recipient));
+      }
+    }
   });
 });
