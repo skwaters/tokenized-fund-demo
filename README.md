@@ -1,5 +1,7 @@
 # Sample Treasury Fund: a tokenized money-market fund on Sepolia
 
+[![CI](https://github.com/skwaters/tokenized-fund-demo/actions/workflows/ci.yml/badge.svg)](https://github.com/skwaters/tokenized-fund-demo/actions/workflows/ci.yml)
+
 A small, working tokenized money-market fund on the Sepolia testnet: five contracts, a deployment and walkthrough script, and a dashboard. Only approved investors can hold its shares, every movement of shares is checked against the fund's compliance rules on chain, and investors subscribe and redeem against a posted net asset value (NAV) in one transaction.
 
 > **Testnet demo. Fictional fund. Not an offer of securities.**

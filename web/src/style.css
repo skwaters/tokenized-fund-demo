@@ -257,6 +257,10 @@ footer.site p {
   margin: 0;
 }
 
+footer.site p + p {
+  margin-top: 6px;
+}
+
 /* ---------- Text ---------- */
 
 h1 {
