@@ -4,6 +4,7 @@
 import { addressUrl, transactionUrl } from './config';
 import { formatBps, formatTimestamp, shortAddress, type PartShare } from './format';
 import { labelOf } from './labels';
+import { standingOf, type InvestorRecord } from './status';
 
 export type Child = Node | string | number | null | undefined | false;
 
@@ -215,9 +216,104 @@ export function textInput(attributes: Attributes = {}): HTMLInputElement {
   return h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', ...attributes });
 }
 
+export interface FactsOptions {
+  /** Sets each value at the right, across from its term, the way a fund's fact sheet is laid out. */
+  spread?: boolean;
+}
+
 /** Two-column list of facts: a term and its value. */
-export function facts(pairs: readonly [string, Child][]): HTMLElement {
-  return h('dl', { class: 'facts' }, ...pairs.flatMap(([term, value]) => [h('dt', {}, term), h('dd', {}, value)]));
+export function facts(pairs: readonly [string, Child][], options: FactsOptions = {}): HTMLElement {
+  return h(
+    'dl',
+    { class: options.spread ? 'facts spread' : 'facts' },
+    ...pairs.flatMap(([term, value]) => [h('dt', {}, term), h('dd', {}, value)]),
+  );
+}
+
+/** A wallet's standing as marks: approved or not, and frozen if it is. */
+export function standingBadges(record: InvestorRecord, now: bigint): HTMLElement {
+  const standing = standingOf(record, now);
+  const kind = standing === 'Approved' ? 'badge-ok' : standing === 'Never approved' ? '' : 'badge-warn';
+  return h(
+    'span',
+    {},
+    h('span', { class: `badge ${kind}` }, standing),
+    record.frozen ? ' ' : null,
+    record.frozen ? h('span', { class: 'badge badge-error' }, 'Frozen') : null,
+  );
+}
+
+export interface QuoteSide {
+  /** Whose side it is and which way the amount goes, for example "You pay". */
+  label: string;
+  amount: string;
+  unit: string;
+  /** The amount to its last decimal place, where the figure shown is cut short. */
+  exact?: string;
+}
+
+/**
+ * An order as its two sides: what is handed over, and what comes back for it. The spaces between
+ * the parts are for a reader of the text alone: the stylesheet sets the parts out without them.
+ */
+export function quote(give: QuoteSide, receive: QuoteSide): HTMLElement {
+  const side = (which: string, s: QuoteSide) =>
+    h(
+      'div',
+      { class: `quote-side ${which}` },
+      h('span', { class: 'quote-label' }, s.label),
+      ' ',
+      h('span', { class: 'quote-amount' }, h('span', {}, s.amount), ' ', h('span', { class: 'quote-unit' }, s.unit)),
+      s.exact ? ' ' : null,
+      s.exact ? h('span', { class: 'quote-exact' }, s.exact) : null,
+    );
+  // The outer element is what the stylesheet measures, to stack the two sides where they do not fit side by side.
+  return h(
+    'div',
+    { class: 'quote-box' },
+    h('div', { class: 'quote' }, side('give', give), ' ', h('span', { class: 'quote-arrow', 'aria-hidden': 'true' }), side('receive', receive)),
+  );
+}
+
+export interface StepView {
+  title: string;
+  state: 'done' | 'next' | 'waiting' | 'blocked';
+  note: string;
+}
+
+const STEP_STATES: Record<StepView['state'], string> = { done: 'Done', next: 'Next', waiting: 'Not yet', blocked: 'Not available' };
+
+/**
+ * Numbered steps toward an action, each marked done, next, still to come or not available.
+ * The state is said in words as well as shown by the mark: aloud for every step, and in sight for
+ * the two that call for attention.
+ */
+export function steps(list: readonly StepView[], label: string): HTMLElement {
+  return h(
+    'ol',
+    { class: 'steps', role: 'list', 'aria-label': label },
+    ...list.map((step, index) => {
+      const flagged = step.state === 'next' || step.state === 'blocked';
+      return h(
+        'li',
+        { class: `step ${step.state}`, role: 'listitem', 'aria-current': step.state === 'next' ? 'step' : undefined },
+        h('span', { class: 'step-mark', 'aria-hidden': 'true' }, step.state === 'done' ? null : index + 1),
+        h(
+          'span',
+          { class: 'step-text' },
+          h(
+            'span',
+            { class: 'step-head' },
+            h('span', { class: 'step-title' }, step.title),
+            ' ',
+            h('span', { class: flagged ? 'step-state' : 'sr-only' }, STEP_STATES[step.state]),
+          ),
+          ' ',
+          h('span', { class: 'step-note' }, step.note),
+        ),
+      );
+    }),
+  );
 }
 
 /** Says which block a screen's figures were read at, the way a fund's fact sheet dates its figures. */

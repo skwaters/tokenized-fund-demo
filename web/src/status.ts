@@ -52,9 +52,26 @@ export function isInvestor(wallet: { approved: boolean; shares: bigint } | null)
   return wallet !== null && (wallet.approved || wallet.shares > 0n);
 }
 
+/**
+ * Why a wallet could not receive shares now, or null when it could. The checks are the ones
+ * ComplianceRules makes of a recipient, in the order it makes them.
+ */
+export function receiveRefusal(record: InvestorRecord, now: bigint): string | null {
+  switch (standingOf(record, now)) {
+    case 'Never approved':
+      return 'This wallet has not been approved';
+    case 'Approval revoked':
+      return 'This wallet’s approval was revoked';
+    case 'Approval expired':
+      return 'This wallet’s approval has expired';
+    case 'Approved':
+      return record.frozen ? 'This wallet is frozen' : record.jurisdictionBlocked ? 'This wallet’s jurisdiction is blocked' : null;
+  }
+}
+
 /** Whether a wallet passes every check ComplianceRules makes of a recipient of shares. */
 export function canReceiveShares(record: InvestorRecord, now: bigint): boolean {
-  return standingOf(record, now) === 'Approved' && !record.frozen && !record.jurisdictionBlocked;
+  return receiveRefusal(record, now) === null;
 }
 
 const DAY = 86_400n;

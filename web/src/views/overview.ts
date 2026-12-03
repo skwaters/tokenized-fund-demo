@@ -2,13 +2,14 @@
 
 import { CONTRACT_TITLES, summariseActivity, type ActivityRow, type ContractKey } from '../activity';
 import { loadActivity } from '../activityFeed';
-import { requireDeployment } from '../config';
+import { chainId, chainName, requireDeployment } from '../config';
 import type { View } from '../context';
-import { loadFund, loadRoleHolders, type RoleHolders } from '../data';
+import { loadDeploymentTime, loadFund, loadRoleHolders, type FundSnapshot, type RoleHolders } from '../data';
 import {
   cashToCover,
   formatBps,
   formatCash,
+  formatDate,
   formatNav,
   formatShares,
   formatTimestamp,
@@ -19,7 +20,7 @@ import {
 } from '../format';
 import { ROLE_POWERS, ROLE_TITLES, type RoleName } from '../roles';
 import { labelOf } from '../labels';
-import { addressNode, facts, h, linkCard, meter, metric, section, setContent, splitBar, table, type Child } from '../ui';
+import { addressNode, asOf, facts, h, linkCard, meter, metric, section, setContent, splitBar, table, type Child } from '../ui';
 
 const CONTRACT_NOTES: Record<ContractKey, [string, string]> = {
   identityRegistry: [
@@ -34,7 +35,7 @@ const CONTRACT_NOTES: Record<ContractKey, [string, string]> = {
 
 // How many of the newest transactions the overview lists, and how many holders its bar shows
 // one by one before adding the rest together.
-const LATEST_SHOWN = 5;
+const LATEST_SHOWN = 7;
 const HOLDERS_SHOWN = 5;
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
@@ -233,8 +234,63 @@ function latestActivity(blockNumber: bigint): HTMLElement {
   return section('Latest activity', card);
 }
 
+/**
+ * The fund's standing facts, set out the way a fund's fact sheet sets them out: what it is, how
+ * it deals, and who its service providers are. Here a service provider is the wallet that holds
+ * a role, read from the contracts.
+ * @param launched The time of the deployment block, or null if it could not be read.
+ */
+function keyInformation(fund: FundSnapshot, roles: readonly RoleHolders[], launched: bigint | null): HTMLElement {
+  const provider = (role: RoleName): [string, Child] => {
+    // A role is granted contract by contract. A wallet that holds it on several is listed once.
+    const holders = new Map<string, string>();
+    for (const row of roles) {
+      if (row.role === role) for (const holder of row.holders) holders.set(holder.toLowerCase(), holder);
+    }
+    return [
+      ROLE_TITLES[role],
+      holders.size === 0 ? 'No one' : h('span', { class: 'stack' }, ...[...holders.values()].map((holder) => addressNode(holder, false))),
+    ];
+  };
+
+  return section(
+    'Key fund information',
+    h(
+      'div',
+      { class: 'fact-card' },
+      facts(
+        [
+          ['Fund type', 'Money-market fund, fictional'],
+          ['Share token', 'STF, 18 decimals'],
+          ['Base currency', 'Test USD (tUSD), 6 decimals'],
+          ['Network', h('span', { title: `Chain ID ${chainId}` }, `${chainName} · ${chainId}`)],
+          ['Launched', launched === null ? `Block ${requireDeployment().deploymentBlock}` : formatDate(launched)],
+          ['Dealing', 'Any time, at the posted NAV'],
+          ['Settlement', 'In the same transaction'],
+          ['NAV change limit', `${formatBps(fund.maxNavChangeBps)} per post`],
+          [
+            'Status',
+            fund.paused
+              ? h('span', {}, h('span', { class: 'badge badge-error' }, 'Paused'), ' No shares can move')
+              : h('span', { class: 'badge badge-ok' }, 'Active'),
+          ],
+        ],
+        { spread: true },
+      ),
+      h('h3', { class: 'fact-group' }, 'Service providers'),
+      facts([provider('DEFAULT_ADMIN_ROLE'), provider('FUND_ADMIN_ROLE'), provider('AGENT_ROLE'), provider('COMPLIANCE_ROLE')], { spread: true }),
+      asOf(fund.blockNumber, fund.blockTime),
+    ),
+  );
+}
+
 export const overview: View = async (ctx) => {
-  const [fund, roles] = await Promise.all([loadFund(ctx.block), loadRoleHolders(ctx.block)]);
+  // The launch date is one fact on the sheet. If it cannot be read, the screen is drawn without it.
+  const [fund, roles, launched] = await Promise.all([
+    loadFund(ctx.block),
+    loadRoleHolders(ctx.block),
+    loadDeploymentTime().catch(() => null),
+  ]);
   const d = requireDeployment();
 
   const value = sharesToCash(fund.sharesOutstanding, fund.nav);
@@ -321,25 +377,13 @@ export const overview: View = async (ctx) => {
       'div',
       { class: 'columns' },
       latestActivity(ctx.block.number),
-      section(
-        'Status',
-        facts([
-          [
-            'Share token',
-            fund.paused
-              ? h('span', {}, h('span', { class: 'badge badge-error' }, 'Paused'), ' by the issuer: no shares can move')
-              : h('span', { class: 'badge badge-ok' }, 'Active'),
-          ],
-          ['NAV change limit', `${formatBps(fund.maxNavChangeBps)} per post`],
-          ['Figures as of', `block ${fund.blockNumber} (${formatTimestamp(fund.blockTime)})`],
-        ]),
-        h(
-          'p',
-          { class: 'hint' },
-          'Test USD is a faucet token with no value, and anyone can mint it to any address, including the desk. ' +
-            'Interest is simulated: when the NAV is raised, Test USD is minted to the desk to stand in for the fund’s earnings.',
-        ),
-      ),
+      keyInformation(fund, roles, launched),
+    ),
+    h(
+      'p',
+      { class: 'hint footnote' },
+      'Test USD is a faucet token with no value, and anyone can mint it to any address, including the desk. ' +
+        'Interest is simulated: when the NAV is raised, Test USD is minted to the desk to stand in for the fund’s earnings.',
     ),
     section(
       'Contracts',

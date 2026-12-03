@@ -180,6 +180,24 @@ async function readRoleHolders(block: BlockRef): Promise<RoleHolders[]> {
   );
 }
 
+let deploymentTime: Promise<bigint> | null = null;
+
+/**
+ * When the contracts were deployed: the time of the deployment block. A block's time never
+ * changes, so it is read once and kept for as long as the page is open.
+ */
+export function loadDeploymentTime(): Promise<bigint> {
+  deploymentTime ??= reading(async () => {
+    const block = await publicClient.getBlock({ blockNumber: BigInt(requireDeployment().deploymentBlock) });
+    return block.timestamp;
+  }).catch((error: unknown) => {
+    // A failed read is not kept, so that the next screen asks again.
+    deploymentTime = null;
+    throw error;
+  });
+  return deploymentTime;
+}
+
 export interface AccountView {
   account: Address;
   /** The roles the account holds, checked with hasRole on the contract that defines each. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canReceiveShares, expiryNote, isInvestor, standingNote, standingOf, summariseRegistry } from '../src/status';
+import { canReceiveShares, expiryNote, isInvestor, receiveRefusal, standingNote, standingOf, summariseRegistry } from '../src/status';
 
 const NOW = 1_780_000_000n;
 
@@ -73,6 +73,31 @@ describe('canReceiveShares', () => {
     expect(canReceiveShares({ approved: true, frozen: false, expiresAt: NOW }, NOW)).toBe(false);
     expect(canReceiveShares({ approved: false, frozen: false, expiresAt: NOW + 1n }, NOW)).toBe(false);
     expect(canReceiveShares({ approved: false, frozen: false, expiresAt: 0n }, NOW)).toBe(false);
+  });
+});
+
+describe('receiveRefusal', () => {
+  const good = { approved: true, frozen: false, expiresAt: NOW + 1n };
+
+  it('has nothing to say about a wallet that passes every recipient check', () => {
+    expect(receiveRefusal(good, NOW)).toBeNull();
+  });
+
+  it('gives the first reason ComplianceRules would, in the order it checks', () => {
+    expect(receiveRefusal({ approved: false, frozen: false, expiresAt: 0n }, NOW)).toBe('This wallet has not been approved');
+    expect(receiveRefusal({ ...good, approved: false }, NOW)).toBe('This wallet’s approval was revoked');
+    expect(receiveRefusal({ ...good, expiresAt: NOW }, NOW)).toBe('This wallet’s approval has expired');
+    expect(receiveRefusal({ ...good, frozen: true }, NOW)).toBe('This wallet is frozen');
+    expect(receiveRefusal({ ...good, jurisdictionBlocked: true }, NOW)).toBe('This wallet’s jurisdiction is blocked');
+    // Expired and frozen: the expiry is checked first.
+    expect(receiveRefusal({ ...good, expiresAt: NOW, frozen: true, jurisdictionBlocked: true }, NOW)).toBe('This wallet’s approval has expired');
+    expect(receiveRefusal({ ...good, frozen: true, jurisdictionBlocked: true }, NOW)).toBe('This wallet is frozen');
+  });
+
+  it('agrees with canReceiveShares', () => {
+    for (const record of [good, { ...good, frozen: true }, { ...good, expiresAt: NOW }, { ...good, jurisdictionBlocked: true }]) {
+      expect(canReceiveShares(record, NOW)).toBe(receiveRefusal(record, NOW) === null);
+    }
   });
 });
 

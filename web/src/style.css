@@ -755,8 +755,20 @@ a.more:hover::after {
   align-items: start;
 }
 
-.columns .facts {
+.columns .facts,
+.columns form.action {
   max-width: none;
+}
+
+/* The first row of a screen, straight under its opening lines, needs less room above its headings. */
+.columns.top > section > h2,
+.columns.top > div > section:first-child > h2 {
+  margin-top: 10px;
+}
+
+/* A note on the two sections above it. */
+p.footnote {
+  margin-top: 0;
 }
 
 /* ---------- Links to other screens, as boxes ---------- */
@@ -930,6 +942,75 @@ a.mono:hover {
   border-bottom: none;
 }
 
+/* A fact sheet: each term at the left and its value across from it at the right. */
+.facts.spread {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.facts.spread dt,
+.facts.spread dd {
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+.facts.spread dt {
+  padding-right: 20px;
+}
+
+/* A value too long for its line is broken into lines of like length, not left with one word over. */
+.facts.spread dd {
+  text-align: right;
+  text-wrap: balance;
+}
+
+.facts.spread .stack {
+  align-items: flex-end;
+}
+
+/* Several lists of facts in one box, each after the first under a small heading of its own. */
+.fact-card {
+  margin: 0 0 14px;
+  padding: 2px 18px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.fact-card .facts {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.fact-group {
+  margin: 0;
+  padding: 16px 0 4px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+/* Which block the sheet was read at, as its last line. */
+.fact-card .asof {
+  margin: 0;
+  padding: 10px 0 11px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+}
+
+/* A wallet's standing, with what it means beside it. */
+.standing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0 0 12px;
+}
+
 /* ---------- Messages ---------- */
 
 .notice {
@@ -1018,8 +1099,9 @@ a.mono:hover {
   background: var(--error-mark);
 }
 
+/* Two marks in a row have a space between them in the text. This brings the gap up to the usual six pixels. */
 .badge + .badge {
-  margin-left: 6px;
+  margin-left: 2px;
 }
 
 /* ---------- Controls ---------- */
@@ -1238,6 +1320,288 @@ form.action .hint {
   display: none;
 }
 
+/* ---------- An order as its two sides ---------- */
+
+/* Two orders priced in one box, with a line between them. */
+.order {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.order + .order {
+  margin-top: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+/* Measured by the rules below, which stack the two sides where there is no room for them side by side. */
+.quote-box {
+  container-type: inline-size;
+}
+
+/* What is handed over at the left, what comes back at the right, and an arrow on the line between. */
+.quote {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 0 minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface-2);
+}
+
+.quote-side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 14px 12px;
+}
+
+.quote-side.give {
+  padding-right: 24px;
+}
+
+/* The side that comes back is the answer, so it is the brighter of the two. */
+.quote-side.receive {
+  padding-left: 26px;
+  border-left: 1px solid var(--line);
+  border-radius: 0 var(--radius-m) var(--radius-m) 0;
+  background: var(--surface);
+}
+
+.quote-label {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+/* The unit goes under the figure when the two do not fit on one line. The figure is never broken. */
+.quote-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+.quote-amount > :first-child {
+  white-space: nowrap;
+}
+
+.quote-unit {
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.quote-exact {
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+/* A round mark on the line between the two sides, with an arrowhead drawn from two borders. */
+.quote-arrow {
+  position: relative;
+}
+
+.quote-arrow::before,
+.quote-arrow::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+}
+
+.quote-arrow::before {
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.quote-arrow::after {
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -5px;
+  border: solid var(--ink-2);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+
+/* The NAV the order is priced at and the sum that was done. */
+.preview .quote-basis {
+  margin: 6px 0 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
+.preview .quote-basis + .notice {
+  margin-top: 8px;
+}
+
+@container (max-width: 400px) {
+  .quote {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .quote-side.give {
+    padding-right: 14px;
+    padding-bottom: 16px;
+  }
+
+  .quote-side.receive {
+    padding-top: 15px;
+    padding-left: 14px;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+    border-radius: 0 0 var(--radius-m) var(--radius-m);
+  }
+
+  /* The arrow points down from the side above to the side below. */
+  .quote-arrow::after {
+    margin: -5px 0 0 -3px;
+    transform: rotate(135deg);
+  }
+}
+
+/* ---------- Steps toward an action ---------- */
+
+/* Three steps over the three forms that carry them out, so each sits above its own form. */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.forms.forms-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* The line from one step's mark to the next. It takes the accent once the step it leaves is done. */
+.step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  right: -8px;
+  left: 34px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+
+.step.done:not(:last-child)::before {
+  background: var(--accent);
+}
+
+.step-mark {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1;
+}
+
+/* A step that is done loses its number to a tick, drawn from two borders of a turned box. */
+.step.done .step-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.step.done .step-mark::after {
+  content: '';
+  width: 5px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.step.next .step-mark {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.step.blocked .step-mark {
+  border-color: var(--error-line);
+  background: var(--error-soft);
+  color: var(--error);
+}
+
+.step-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding-right: 8px;
+}
+
+.step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.step-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.step.waiting .step-title {
+  color: var(--ink-2);
+}
+
+/* The state in a word, for the two states that call for attention. */
+.step-state {
+  padding: 0 8px;
+  border: 1px solid var(--accent-line);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.step.blocked .step-state {
+  border-color: var(--error-line);
+  background: var(--error-soft);
+  color: var(--error);
+}
+
+.step-note {
+  color: var(--ink-3);
+  font-size: 12.5px;
+}
+
 /* ---------- While a screen is being read from the chain ---------- */
 
 .skeleton {
@@ -1347,6 +1711,42 @@ form.action .hint {
   /* Five figures as three and two, not four and a long one. */
   .stat {
     flex-basis: 30%;
+  }
+
+  /*
+   * The three forms stack here, so the steps become a list down the side with the line running
+   * down from each mark to the next.
+   */
+  .steps,
+  .forms.forms-three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .steps {
+    gap: 0;
+  }
+
+  .step {
+    flex-direction: row;
+    gap: 12px;
+    padding-bottom: 14px;
+  }
+
+  .step:last-child {
+    padding-bottom: 0;
+  }
+
+  .step:not(:last-child)::before {
+    top: 30px;
+    right: auto;
+    bottom: 4px;
+    left: 12px;
+    width: 2px;
+    height: auto;
+  }
+
+  .step-text {
+    padding-top: 2px;
   }
 }
 

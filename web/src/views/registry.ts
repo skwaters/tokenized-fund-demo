@@ -6,19 +6,12 @@ import type { View, ViewContext } from '../context';
 import { loadBlockedJurisdictions, loadFund, type InvestorRow } from '../data';
 import { dateToTimestamp, formatBps, formatDate, formatShares, jurisdictionToBytes, jurisdictionToText, ratioBps } from '../format';
 import { actionForm, addressInput, needsRole, readAddress } from '../forms';
-import { EXPIRY_WARNING_DAYS, expiryNote, standingNote, standingOf, summariseRegistry } from '../status';
+import { EXPIRY_WARNING_DAYS, expiryNote, standingNote, summariseRegistry } from '../status';
 import type { ContractCall } from '../tx';
-import { addressNode, asOf, field, h, meter, section, setContent, stat, table, textInput, type Child } from '../ui';
+import { addressNode, asOf, field, h, meter, section, setContent, standingBadges, stat, table, textInput, type Child } from '../ui';
 
-function standingBadges(row: InvestorRow, now: bigint): Child {
-  const standing = standingOf(row, now);
-  const kind = standing === 'Approved' ? 'badge-ok' : standing === 'Never approved' ? '' : 'badge-warn';
-  return h(
-    'span',
-    { class: 'stack' },
-    h('span', {}, h('span', { class: `badge ${kind}` }, standing), row.frozen ? h('span', { class: 'badge badge-error' }, 'Frozen') : null),
-    h('span', { class: 'hint' }, standingNote(row, now)),
-  );
+function standingCell(row: InvestorRow, now: bigint): Child {
+  return h('span', { class: 'stack' }, standingBadges(row, now), h('span', { class: 'hint' }, standingNote(row, now)));
 }
 
 /** The country code, marked when the issuer has blocked it. */
@@ -199,7 +192,7 @@ export const registry: View = async (ctx) => {
       ['Wallet', 'Standing', 'Jurisdiction', 'Approval expires', 'Shares held'],
       fund.investors.map((row) => [
         addressNode(row.wallet),
-        standingBadges(row, now),
+        standingCell(row, now),
         jurisdictionCell(row),
         expiryCell(row, now),
         holding(row.shares, fund.sharesOutstanding),

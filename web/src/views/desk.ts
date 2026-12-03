@@ -2,23 +2,41 @@
 
 import { zeroAddress } from 'viem';
 import { subscriptionDeskAbi, testUSDAbi } from '../abi';
+import { subscribeSteps } from '../checks';
 import { requireDeployment } from '../config';
 import type { View, ViewContext } from '../context';
 import { canTransfer, loadFund, previewRedeem, previewSubscribe, type AccountView, type FundSnapshot } from '../data';
 import {
   CASH_DECIMALS,
   SHARE_DECIMALS,
+  cashToCover,
   formatCash,
   formatNav,
   formatShares,
   formatSharesExact,
+  formatTimestamp,
   parseAmount,
   sharesToCash,
 } from '../format';
 import { actionForm, debounce, needsRole } from '../forms';
 import { reasonText } from '../reasons';
-import { isInvestor, standingNote, standingOf } from '../status';
-import { facts, field, h, notice, section, setContent, textInput, type Child } from '../ui';
+import { isInvestor, receiveRefusal, standingNote } from '../status';
+import {
+  asOf,
+  facts,
+  field,
+  h,
+  notice,
+  quote,
+  section,
+  setContent,
+  standingBadges,
+  stat,
+  steps,
+  textInput,
+  type Child,
+  type QuoteSide,
+} from '../ui';
 
 /**
  * Shows the result of an order under its amount box as the person types.
@@ -41,6 +59,34 @@ function livePreview(input: HTMLInputElement, describe: (text: string) => Promis
   return box;
 }
 
+const cashSide = (label: string, cash: bigint): QuoteSide => ({ label, amount: formatCash(cash), unit: 'tUSD' });
+
+/**
+ * One side of an order in shares. A share has 18 decimal places and the figure shows six, so the
+ * amount is given in full underneath whenever the figure leaves digits out.
+ */
+function sharesSide(label: string, shares: bigint): QuoteSide {
+  const shown = formatShares(shares);
+  const exact = formatSharesExact(shares);
+  return { label, amount: shown, unit: 'shares', exact: exact === shown ? undefined : `${exact} exactly` };
+}
+
+/** A subscription as its two sides, with the sum that turns one into the other. */
+function subscribeQuote(who: string, cash: bigint, shares: bigint, nav: bigint): Child[] {
+  return [
+    quote(cashSide(`${who} pay${who === 'You' ? '' : 's'}`, cash), sharesSide(`${who} receive${who === 'You' ? '' : 's'}`, shares)),
+    h('p', { class: 'quote-basis' }, `At NAV ${formatNav(nav)} tUSD per share. Shares = cash ÷ NAV, rounded down.`),
+  ];
+}
+
+/** A redemption as its two sides, with the sum that turns one into the other. */
+function redeemQuote(who: string, shares: bigint, cash: bigint, nav: bigint): Child[] {
+  return [
+    quote(sharesSide(`${who} return${who === 'You' ? '' : 's'}`, shares), cashSide(`${who} receive${who === 'You' ? '' : 's'}`, cash)),
+    h('p', { class: 'quote-basis' }, `At NAV ${formatNav(nav)} tUSD per share. Cash = shares × NAV, rounded down.`),
+  ];
+}
+
 /**
  * Open to anyone: what an order would give at the current NAV. The figures come from the desk's
  * own preview functions, so they are the amounts a real order would settle at, rounding included.
@@ -53,7 +99,7 @@ function priceCheck(fund: FundSnapshot): HTMLElement {
     if (cash === null || cash === 0n) return [notice('warn', 'Enter an amount of tUSD, with at most 6 decimal places.')];
     const shares = await previewSubscribe(cash);
     return [
-      h('div', {}, 'Buys ', h('strong', {}, `${formatSharesExact(shares)} shares`), ` at NAV ${formatNav(fund.nav)}.`),
+      ...subscribeQuote('An investor', cash, shares, fund.nav),
       shares === 0n ? notice('warn', 'The amount is too small to buy any shares at the current NAV.') : null,
     ];
   });
@@ -65,26 +111,79 @@ function priceCheck(fund: FundSnapshot): HTMLElement {
     if (shares === null || shares === 0n) return [notice('warn', 'Enter a number of shares.')];
     const cash = await previewRedeem(shares);
     return [
-      h('div', {}, 'Pays ', h('strong', {}, `${formatCash(cash)} tUSD`), ` at NAV ${formatNav(fund.nav)}.`),
+      ...redeemQuote('An investor', shares, cash, fund.nav),
       cash > fund.deskCash
         ? notice('warn', `The desk holds ${formatCash(fund.deskCash)} tUSD, less than this redemption needs, so it would be refused.`)
         : null,
     ];
   });
 
-  return h(
-    'form',
-    { class: 'action', onSubmit: (event: Event) => event.preventDefault() },
-    h('h3', {}, 'Price an order'),
+  return section(
+    'Price an order',
     h(
       'p',
       { class: 'hint' },
       'Asks the subscription desk what an order would give at the current NAV. It is a read-only call: nothing is signed or sent.',
     ),
-    field('Subscribe with (tUSD)', pay),
-    payResult,
-    field('Redeem (shares)', give),
-    giveResult,
+    h(
+      'form',
+      { class: 'action', 'aria-label': 'Price an order', onSubmit: (event: Event) => event.preventDefault() },
+      h('div', { class: 'order' }, field('Subscribe with (tUSD)', pay), payResult),
+      h('div', { class: 'order' }, field('Redeem (shares)', give), giveResult),
+    ),
+  );
+}
+
+/** What the desk has to deal with at this block: the price, its cash, and whether shares can move. */
+function deskNow(fund: FundSnapshot): HTMLElement {
+  const needed = cashToCover(fund.sharesOutstanding, fund.nav);
+  return section(
+    'The desk now',
+    h(
+      'div',
+      { class: 'fact-card' },
+      facts(
+        [
+          ['NAV per share', `${formatNav(fund.nav)} tUSD`],
+          ['NAV last posted', formatTimestamp(fund.navUpdatedAt)],
+          ['Cash held', `${formatCash(fund.deskCash)} tUSD`],
+          // A redemption is refused when it needs more cash than the desk holds.
+          [
+            'Redemptions',
+            fund.deskCash >= needed ? 'Cash covers every share' : `${formatCash(needed - fund.deskCash)} tUSD short of covering every share`,
+          ],
+          [
+            'Share token',
+            fund.paused
+              ? h('span', {}, h('span', { class: 'badge badge-error' }, 'Paused'), ' No subscriptions or redemptions')
+              : h('span', { class: 'badge badge-ok' }, 'Active'),
+          ],
+        ],
+        { spread: true },
+      ),
+      asOf(fund.blockNumber, fund.blockTime),
+    ),
+    h('p', { class: 'hint' }, 'An order settles in one transaction: the cash and the shares move together, or neither moves.'),
+  );
+}
+
+/** The connected wallet's standing and what it holds. */
+function position(account: AccountView, fund: FundSnapshot): HTMLElement {
+  return section(
+    'Your position',
+    h('p', { class: 'standing' }, standingBadges(account, fund.blockTime), ' ', h('span', { class: 'hint' }, standingNote(account, fund.blockTime))),
+    h(
+      'div',
+      { class: 'stats' },
+      stat(
+        // Every digit is in the tooltip. The redeem form gives the full figure too.
+        h('span', { title: `${formatSharesExact(account.shares)} shares` }, formatShares(account.shares)),
+        'Shares held',
+        `Worth ${formatCash(sharesToCash(account.shares, fund.nav))} tUSD at the current NAV`,
+      ),
+      stat(formatCash(account.cash), 'Test USD in your wallet', 'What a subscription is paid from'),
+      stat(formatCash(account.cashAllowance), 'Desk’s allowance', 'The most tUSD the desk may take'),
+    ),
   );
 }
 
@@ -139,10 +238,7 @@ function forms(ctx: ViewContext, account: AccountView, fund: FundSnapshot): HTML
     if (cash > account.cash) problems.push(`Your wallet holds ${formatCash(account.cash)} tUSD.`);
     if (cash > account.cashAllowance) problems.push(`The desk’s allowance is ${formatCash(account.cashAllowance)} tUSD. Raise it in step 2.`);
 
-    return [
-      h('div', {}, 'You would receive ', h('strong', {}, `${formatSharesExact(shares)} shares`), ` at NAV ${formatNav(fund.nav)}.`),
-      ...problems.map((problem) => notice('warn', problem)),
-    ];
+    return [...subscribeQuote('You', cash, shares, fund.nav), ...problems.map((problem) => notice('warn', problem))];
   });
   const subscribe = actionForm({
     ctx,
@@ -174,10 +270,7 @@ function forms(ctx: ViewContext, account: AccountView, fund: FundSnapshot): HTML
     if (shares > account.shares) problems.push(`Your wallet holds ${formatSharesExact(account.shares)} shares.`);
     if (cash > fund.deskCash) problems.push(`The desk holds ${formatCash(fund.deskCash)} tUSD, less than this redemption needs.`);
 
-    return [
-      h('div', {}, 'You would receive ', h('strong', {}, `${formatCash(cash)} tUSD`), ` at NAV ${formatNav(fund.nav)}.`),
-      ...problems.map((problem) => notice('warn', problem)),
-    ];
+    return [...redeemQuote('You', shares, cash, fund.nav), ...problems.map((problem) => notice('warn', problem))];
   });
   const redeem = actionForm({
     ctx,
@@ -193,8 +286,19 @@ function forms(ctx: ViewContext, account: AccountView, fund: FundSnapshot): HTML
     },
   });
 
+  // Where the wallet stands on the way to a subscription. A pause stops every order, and a wallet
+  // that fails a recipient check can be handed no shares, however much it pays.
+  const tracker = steps(
+    subscribeSteps({
+      cash: account.cash,
+      allowance: account.cashAllowance,
+      refusal: fund.paused ? 'The share token is paused' : receiveRefusal(account, fund.blockTime),
+    }),
+    'Steps to a subscription',
+  );
+
   return [
-    section('Subscribe', h('div', { class: 'forms' }, faucet, approve, subscribe)),
+    section('Subscribe', tracker, h('div', { class: 'forms forms-three' }, faucet, approve, subscribe)),
     section('Redeem', h('div', { class: 'forms' }, redeem)),
   ];
 }
@@ -202,6 +306,9 @@ function forms(ctx: ViewContext, account: AccountView, fund: FundSnapshot): HTML
 export const desk: View = async (ctx) => {
   const fund = await loadFund(ctx.block);
   const account = ctx.account;
+  // Offered to investors only: wallets the registry has approved, or that still hold shares.
+  // Everyone else gets the price check, which signs nothing.
+  const investor = account !== null && isInvestor(account) && ctx.canSign;
 
   return h(
     'div',
@@ -213,33 +320,15 @@ export const desk: View = async (ctx) => {
       'Investors buy shares from the fund and sell them back at the net asset value. ' +
         'Amounts are rounded down, in the fund’s favour, to the smallest unit of what is received.',
     ),
-    facts([
-      ['Net asset value per share', `${formatNav(fund.nav)} tUSD`],
-      ['Cash held by the desk', `${formatCash(fund.deskCash)} tUSD`],
-      [
-        'Share token',
-        fund.paused
-          ? h('span', {}, h('span', { class: 'badge badge-error' }, 'Paused'), ' No subscriptions or redemptions')
-          : h('span', { class: 'badge badge-ok' }, 'Active'),
-      ],
-    ]),
-    account
-      ? section(
-          'Your position',
-          facts([
-            ['Standing', `${standingOf(account, fund.blockTime)}${account.frozen ? ', frozen' : ''}. ${standingNote(account, fund.blockTime)}`],
-            ['Shares', `${formatSharesExact(account.shares)} (worth ${formatCash(sharesToCash(account.shares, fund.nav))} tUSD at the current NAV)`],
-            ['Test USD', `${formatCash(account.cash)} tUSD`],
-            ['Desk’s allowance', `${formatCash(account.cashAllowance)} tUSD`],
-          ]),
-        )
-      : null,
-    // Offered to investors only: wallets the registry has approved, or that still hold shares.
-    // Everyone else gets the price check, which signs nothing.
-    ...(account && isInvestor(account) && ctx.canSign
+    h(
+      'div',
+      { class: 'columns top' },
+      h('div', {}, account ? position(account, fund) : null, investor ? null : priceCheck(fund)),
+      deskNow(fund),
+    ),
+    ...(account && investor
       ? forms(ctx, account, fund)
       : [
-          h('div', { class: 'forms' }, priceCheck(fund)),
           section(
             'Investor actions',
             needsRole(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assessTransfer, navChangePercent, navLimits, navWithinLimit } from '../src/checks';
+import { assessTransfer, navChangePercent, navLimits, navWithinLimit, subscribeSteps } from '../src/checks';
 
 const SHARE = 10n ** 18n;
 
@@ -89,5 +89,57 @@ describe('assessTransfer', () => {
     const verdict = assessTransfer({ ...base, ok: false, code: 9 });
     expect(verdict.allowed).toBe(false);
     expect(verdict.rules).toContain('unrecognised reason code 9');
+  });
+});
+
+describe('subscribeSteps', () => {
+  const TUSD = 1_000_000n;
+  const states = (cash: bigint, allowance: bigint, refusal: string | null = null) =>
+    subscribeSteps({ cash, allowance, refusal }).map((step) => step.state);
+
+  it('starts at the faucet, with the other two steps waiting on it', () => {
+    expect(subscribeSteps({ cash: 0n, allowance: 0n, refusal: null })).toEqual([
+      { title: 'Get Test USD', state: 'next', note: 'None in your wallet yet' },
+      { title: 'Allow the desk to take payment', state: 'waiting', note: 'No allowance set' },
+      { title: 'Subscribe', state: 'waiting', note: 'After steps 1 and 2' },
+    ]);
+  });
+
+  it('moves on to the allowance once the wallet holds Test USD', () => {
+    expect(subscribeSteps({ cash: 1_000_000n * TUSD, allowance: 0n, refusal: null })).toEqual([
+      { title: 'Get Test USD', state: 'done', note: '1,000,000.00 tUSD in your wallet' },
+      { title: 'Allow the desk to take payment', state: 'next', note: 'No allowance set' },
+      { title: 'Subscribe', state: 'waiting', note: 'After step 2' },
+    ]);
+  });
+
+  it('is ready for the order when both are in place, up to the smaller of the two', () => {
+    const ready = subscribeSteps({ cash: 1_000_000n * TUSD, allowance: 400_000n * TUSD, refusal: null });
+    expect(ready.map((step) => step.state)).toEqual(['done', 'done', 'next']);
+    expect(ready[1]?.note).toBe('Up to 400,000.00 tUSD');
+    expect(ready[2]?.note).toBe('Ready: up to 400,000.00 tUSD');
+    expect(subscribeSteps({ cash: 250n * TUSD, allowance: 400_000n * TUSD, refusal: null })[2]?.note).toBe('Ready: up to 250.00 tUSD');
+  });
+
+  it('copes with an allowance set before any Test USD was minted', () => {
+    const steps = subscribeSteps({ cash: 0n, allowance: 5n * TUSD, refusal: null });
+    expect(steps.map((step) => step.state)).toEqual(['next', 'done', 'waiting']);
+    expect(steps[2]?.note).toBe('After step 1');
+  });
+
+  it('never has more than one next step', () => {
+    for (const cash of [0n, TUSD]) {
+      for (const allowance of [0n, TUSD]) {
+        expect(states(cash, allowance).filter((state) => state === 'next')).toHaveLength(1);
+      }
+    }
+  });
+
+  it('marks the order as not available, with the reason, when it would be refused whatever is paid', () => {
+    const steps = subscribeSteps({ cash: TUSD, allowance: TUSD, refusal: 'The share token is paused' });
+    expect(steps[2]).toEqual({ title: 'Subscribe', state: 'blocked', note: 'The share token is paused' });
+    // The faucet and the allowance are not the fund's to stop, and still work.
+    expect(steps.slice(0, 2).map((step) => step.state)).toEqual(['done', 'done']);
+    expect(states(0n, 0n, 'This wallet is frozen')).toEqual(['next', 'waiting', 'blocked']);
   });
 });
