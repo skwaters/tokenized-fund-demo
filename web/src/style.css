@@ -661,6 +661,8 @@ h2 + p.hint {
 /* ---------- The newest transactions ---------- */
 
 .feed-card {
+  display: flex;
+  flex-direction: column;
   padding: 2px 18px;
   border: 1px solid var(--line);
   border-radius: var(--radius-l);
@@ -668,7 +670,11 @@ h2 + p.hint {
   box-shadow: var(--shadow-1);
 }
 
+/* The list takes whatever height the box has beyond its own, which keeps the link at the foot. */
 .feed {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -678,9 +684,18 @@ h2 + p.hint {
 .feed > li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
   gap: 2px 16px;
   padding: 11px 0;
   border-bottom: 1px solid var(--line);
+}
+
+/*
+ * A full list shares any spare height among its lines. A list of only a few keeps them at their
+ * own height and leaves the room underneath, where a line stretched to fill it would look broken.
+ */
+.feed:has(> li:nth-child(5)) > li {
+  flex-grow: 1;
 }
 
 .feed-head {
@@ -713,8 +728,11 @@ h2 + p.hint {
   color: var(--ink-3);
 }
 
+/* One bar for each line to come, spread over the height the box already has. */
 .feed-loading {
   display: grid;
+  flex: 1;
+  align-content: space-around;
   gap: 16px;
   padding: 18px 0;
 }
@@ -733,6 +751,8 @@ h2 + p.hint {
 
 a.more {
   display: inline-block;
+  /* In a box laid out as a column, the link stays as wide as its words. */
+  align-self: flex-start;
   padding: 11px 0 12px;
   font-size: 14px;
   font-weight: 600;
@@ -768,6 +788,35 @@ a.more:hover::after {
 .columns.top > section > h2,
 .columns.top > div > section:first-child > h2 {
   margin-top: 10px;
+}
+
+/*
+ * Two boxes that end on the same line. Side by side, the shorter takes the height of the taller.
+ * The room under the row is the row's, so that neither box ends above the other.
+ */
+.columns.level {
+  align-items: stretch;
+  margin-bottom: 14px;
+}
+
+.columns.level > section {
+  display: flex;
+  flex-direction: column;
+}
+
+.columns.level > section > :last-child {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+/* A fact sheet made taller than its facts keeps its last line at the foot. */
+.columns.level .fact-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.columns.level .fact-card .asof {
+  margin-top: auto;
 }
 
 /* A note on the two sections above it. */

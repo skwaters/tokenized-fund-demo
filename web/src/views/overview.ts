@@ -209,7 +209,7 @@ function latestActivity(blockNumber: bigint): HTMLElement {
       'div',
       { class: 'feed-loading', role: 'status' },
       h('span', { class: 'sr-only' }, 'Reading the latest activity…'),
-      ...Array.from({ length: 4 }, () => h('div', { class: 'skeleton-block' })),
+      ...Array.from({ length: LATEST_SHOWN }, () => h('div', { class: 'skeleton-block' })),
     ),
   );
 
@@ -375,7 +375,7 @@ export const overview: View = async (ctx) => {
     ),
     h(
       'div',
-      { class: 'columns' },
+      { class: 'columns level' },
       latestActivity(ctx.block.number),
       keyInformation(fund, roles, launched),
     ),
