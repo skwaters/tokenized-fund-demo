@@ -184,6 +184,15 @@ header.site {
   margin: 0;
 }
 
+/* What the wallet answered when a request was closed or refused. It sits beside the button to try again. */
+.wallet-message {
+  color: var(--ink-2);
+}
+
+.wallet-message.failed {
+  color: var(--error);
+}
+
 /* The six screens. On a wide screen they are tabs, and the current one is underlined. */
 nav.tabs {
   display: flex;

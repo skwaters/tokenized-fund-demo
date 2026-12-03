@@ -97,6 +97,20 @@ export function explainRevert(name: string, args: readonly unknown[] = [], token
 }
 
 /**
+ * Whether the person turned the request down in their wallet. That is a choice, not a fault, so
+ * the page reports it quietly.
+ */
+export function wasCancelled(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 10 && current !== null && typeof current === 'object'; depth++) {
+    const e = current as { name?: string; code?: number; cause?: unknown };
+    if (e.name === 'UserRejectedRequestError' || e.code === 4001) return true;
+    current = e.cause;
+  }
+  return false;
+}
+
+/**
  * Plain words for anything thrown while preparing or sending a transaction.
  * Looks through viem's nested errors for a decoded contract error or a wallet rejection.
  */
@@ -111,6 +125,8 @@ export function explainError(error: unknown, token: TokenKind = 'unknown'): stri
       cause?: unknown;
     };
     if (e.name === 'UserRejectedRequestError' || e.code === 4001) return 'Cancelled in the wallet. Nothing was sent.';
+    // A wallet answers one request at a time. Asked again while its window is still open, it refuses.
+    if (e.code === -32002) return 'The wallet already has a request waiting. Open the wallet to answer it.';
     if (e.name === 'ContractFunctionRevertedError' && e.data?.errorName) {
       return explainRevert(e.data.errorName, e.data.args ?? [], token);
     }

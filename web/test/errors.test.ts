@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explainError, explainRevert } from '../src/errors';
+import { explainError, explainRevert, wasCancelled } from '../src/errors';
 import {
   complianceRulesAbi,
   fundShareTokenAbi,
@@ -92,5 +92,21 @@ describe('explainError', () => {
   it('falls back to the first line of the message', () => {
     expect(explainError(new Error('network down\nstack...'))).toBe('Could not complete the request. network down');
     expect(explainError('plain string')).toBe('Could not complete the request. plain string');
+  });
+});
+
+describe('a request the wallet did not carry out', () => {
+  it('tells a refusal in the wallet, which is a choice, from a fault', () => {
+    expect(wasCancelled({ code: 4001, message: 'User rejected the request.' })).toBe(true);
+    expect(wasCancelled({ name: 'TransactionExecutionError', cause: { name: 'UserRejectedRequestError' } })).toBe(true);
+    expect(wasCancelled({ code: -32002, message: 'Request already pending' })).toBe(false);
+    expect(wasCancelled(new Error('network down'))).toBe(false);
+    expect(wasCancelled(null)).toBe(false);
+  });
+
+  it('says so when the wallet still has an earlier request open', () => {
+    expect(explainError({ code: -32002, message: "Request of type 'wallet_requestPermissions' already pending" })).toBe(
+      'The wallet already has a request waiting. Open the wallet to answer it.',
+    );
   });
 });

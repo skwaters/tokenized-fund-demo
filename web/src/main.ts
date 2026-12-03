@@ -4,7 +4,7 @@ import { assertEndpointChain, latestBlock } from './chain';
 import { chainId, chainName, deployment } from './config';
 import type { View, ViewContext } from './context';
 import { loadAccount, type AccountView } from './data';
-import { explainError } from './errors';
+import { explainError, wasCancelled } from './errors';
 import { shortAddress } from './format';
 import { h, notice, setContent, skeleton, transactionNode, type Child } from './ui';
 import { activity } from './views/activity';
@@ -40,6 +40,8 @@ const walletRoot = document.getElementById('wallet')!;
 let flash: Child[] | null = null;
 /** Counts draws, so that a slow one cannot overwrite a newer one. */
 let drawing = 0;
+/** What the wallet answered when it last refused a request, shown beside its button until the next try. */
+let walletMessage: { text: string; cancelled: boolean } | null = null;
 
 function currentScreen(): Screen {
   const path = location.hash.replace(/^#/, '') || '/';
@@ -74,32 +76,47 @@ function roleBadges(account: AccountView): HTMLElement[] {
 
 function drawWallet(account: AccountView | null): void {
   const wallet = getWallet();
-  const act = (label: string, run: () => Promise<void>) =>
-    h(
+  const act = (label: string, run: () => Promise<void>) => {
+    const button = h(
       'button',
       {
         type: 'button',
         onClick: async () => {
+          const hadFocus = document.activeElement === button;
+          // One request at a time: a wallet refuses a second while its own window is open.
+          button.disabled = true;
+          walletMessage = null;
           try {
             await run();
           } catch (error) {
-            setContent(walletRoot, notice('error', explainError(error)));
+            walletMessage = { text: explainError(error), cancelled: wasCancelled(error) };
           }
+          // The button is drawn again whatever the wallet answered, so that a request that was
+          // closed or refused can be tried again.
+          drawWallet(account);
+          if (hadFocus) walletRoot.querySelector('button')?.focus();
         },
       },
       label,
     );
+    return button;
+  };
+  // Closing the wallet's window is a choice and is reported quietly. Anything else is a fault.
+  const message = walletMessage
+    ? h('span', { class: walletMessage.cancelled ? 'wallet-message' : 'wallet-message failed', role: 'status' }, walletMessage.text)
+    : null;
 
   if (!wallet.available) {
     setContent(walletRoot, h('span', { class: 'hint' }, 'Viewing read-only. No wallet is needed to look around.'));
   } else if (!wallet.account) {
-    setContent(walletRoot, h('span', { class: 'hint' }, 'Viewing read-only.'), act('Connect wallet', connectWallet));
+    setContent(walletRoot, message ?? h('span', { class: 'hint' }, 'Viewing read-only.'), act('Connect wallet', connectWallet));
   } else {
     const address = h('span', { class: 'mono', title: wallet.account }, shortAddress(wallet.account));
     setContent(
       walletRoot,
       address,
       ...(account ? roleBadges(account) : []),
+      message,
       walletReady() ? null : act(`Switch wallet to ${chainName}`, switchWalletChain),
     );
   }
@@ -167,8 +184,13 @@ async function start(): Promise<void> {
   }
 
   await initWallet();
-  onWalletChange(() => void draw());
-  window.addEventListener('hashchange', () => void draw());
+  // What the wallet said about an earlier request is dropped once the wallet changes or the person moves on.
+  const redraw = () => {
+    walletMessage = null;
+    void draw();
+  };
+  onWalletChange(redraw);
+  window.addEventListener('hashchange', redraw);
   await draw();
 }
 
