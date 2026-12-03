@@ -8,7 +8,6 @@ A small, working tokenized money-market fund on the Sepolia testnet: five contra
 > "Sample Treasury Fund", "Example Bank", "Example Asset Manager" and "Test USD" are made-up names. Nothing here has any value.
 
 - **Live dashboard:** https://tokenized-fund-demo.pages.dev (read-only without a wallet)
-- **Demo video:** not recorded yet. The link goes here.
 - **Architecture note for IT and risk teams:** [docs/architecture.md](docs/architecture.md)
 
 ## What it shows
